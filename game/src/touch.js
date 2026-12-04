@@ -109,27 +109,37 @@ window.GTOUCH = (() => {
   function applyAll() { for (const c of CONTROLS) applyOne(c.id); }
 
   /* ---------------- 视野安全区 ----------------
-   * 控件占掉左下 / 右下一块，玩家搁在画面正中就会被按键压住。
-   * 这里算「没被控件遮住的矩形」的中心，render.js 把玩家摆到那儿。
-   * 只在布局 / 尺寸变化后重算一次，逐帧读会拖慢合成。 */
-  let safeBox = null;
+   * 控件占掉底部一条（摇杆 / 大键 / 小键），HUD 与教学面板占掉顶部一条，
+   * 玩家只能在两者之间的「自由带」里活动。这里算出自由带的上下边界与中心，
+   * render.js 把玩家 / 整幅地图摆进带里，人物就不会躲在按键或面板后面。
+   * 水平方向控件都在底部带内，玩家竖直既然进不了带，整幅宽都安全，x 取屏中心。
+   * 按「尺寸 + 面板高度」缓存：教学文案改高度才重算，逐帧读 rect 会拖慢合成。 */
+  let safeBox = null, safeKey = "";
   function safeCenter() {
     if (!inited || editing) return null;
-    if (safeBox) return safeBox;
     const W = host.clientWidth, H = host.clientHeight;
     if (!W || !H) return null;
-    let left = 0, right = W, top = H;
+    const hud = document.getElementById("gf-hud");
+    const obj = document.getElementById("gf-objective");
+    const key = W + "x" + H + "x" + (hud ? hud.offsetHeight : 0) + "x" + (obj ? obj.offsetHeight : 0);
+    if (safeBox && key === safeKey) return safeBox;
+    let bottom = H;
     for (const c of CONTROLS) {
       const el = els[c.id], v = layout && layout[c.id];
       if (!el || !v || !el.offsetWidth) continue;      // 调试键没挂出来 / 弹窗收起时跳过
-      const hw = el.offsetWidth * v.s / 2, hh = el.offsetHeight * v.s / 2;
-      const x = v.x / 100 * W, y = v.y / 100 * H;
-      top = Math.min(top, y - hh);
-      if (c.kind === "joy") left = Math.max(left, x + hw);
-      else right = Math.min(right, x - hw);
+      const hh = el.offsetHeight * v.s / 2;
+      bottom = Math.min(bottom, v.y / 100 * H - hh);   // 控件带的上沿
     }
-    if (right <= left) { left = 0; right = W; }        // 横屏挤到重叠时不硬抠，退回整幅宽
-    safeBox = { x: (left + right) / 2, y: Math.max(0, top) / 2, w: right - left, h: Math.max(0, top) };
+    const hb = host.getBoundingClientRect();
+    const panelBottom = el => {
+      if (!el) return 0;
+      const r = el.getBoundingClientRect();
+      return r.width && r.height ? r.bottom - hb.top : 0;
+    };
+    let top = Math.max(panelBottom(hud), panelBottom(obj));
+    if (bottom - top < 40) { top = 0; bottom = H; }    // 小屏挤到重叠时不硬抠，退回整幅视口
+    safeKey = key;
+    safeBox = { x: W / 2, y: (top + bottom) / 2, w: W, h: bottom - top, top, bottom };
     return safeBox;
   }
 
