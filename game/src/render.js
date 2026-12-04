@@ -50,25 +50,26 @@ window.RENDER = (() => {
     time += dt;
     updateParticles(dt);
     landK = Math.max(0, landK - dt * 7);
-    /* 触屏：控件压底部、HUD/教学面板压顶部，玩家只能待在中间的「自由带」里。
-     * safeCenter() 给出带的上下边界；桌面没有触屏层，safe=null，走老路径。 */
-    const safe = window.GTOUCH && window.GTOUCH.safeCenter ? window.GTOUCH.safeCenter() : null;
-    /* 地块尺寸：无触屏按视口铺满高度（竖屏不留黑边）；触屏按自由带装下整幅地图，
-     * 地图装得下就整幅钉进带里居中，玩家自然不会被按键 / 面板压住。 */
-    const fit = W.h ? (safe ? Math.floor(safe.h / W.h) : Math.ceil(view.h / W.h)) : 0;
-    TS = U.clamp(Math.max(Math.floor(view.w / 24), fit), safe ? 20 : 26, 56);
+    /* 地块尺寸：竖屏地图比屏幕矮时放大铺满高度，桌面宽屏按宽度定。 */
+    const fitH = W.h ? Math.ceil(view.h / W.h) : 0;
+    TS = U.clamp(Math.max(Math.floor(view.w / 24), fitH), 26, 56);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, view.w, view.h);
     ctx.fillStyle = "#05070a";
     ctx.fillRect(0, 0, view.w, view.h);
 
     const cols = Math.ceil(view.w / TS) + 2, rowsN = Math.ceil(view.h / TS) + 2;
-    const cx = safe ? safe.x : view.w / 2, cy = safe ? safe.y : view.h / 2;
+    /* 触屏：玩家锁画面中心，相机纯跟随、不夹地图边界（地图边缘露黑边可接受）。
+     * 中心竖直方向夹进「自由带」（扣掉顶部面板 / 底部控件），退化小屏也不钻进去。
+     * 桌面没有触屏层，safe=null，仍夹地图边界、横版留垂直死区。 */
+    const safe = window.GTOUCH && window.GTOUCH.safeCenter ? window.GTOUCH.safeCenter() : null;
+    const cx = view.w / 2;
+    const cy = safe ? U.clamp(view.h / 2, safe.top + TS * 0.5, safe.bottom - TS * 0.5) : view.h / 2;
     /* 横版给一点水平前瞻，跑起来不至于贴着屏幕中央 */
     const lead = W.mode === "side" ? U.clamp(W.player.vx * 0.18, -1.6, 1.6) : 0;
     const targetX = (W.player.x + lead) * TS - cx;
     let targetY = W.player.y * TS - cy;
-    /* 桌面横版垂直留死区，避免跳跃时相机抖；触屏要把玩家钉在带中心，不留死区 */
+    /* 桌面横版垂直留死区，避免跳跃时相机抖；触屏锁中心不留死区 */
     if (W.mode === "side" && cam.init && !safe) {
       const dy = W.player.y * TS - (cam.y + cy);
       if (Math.abs(dy) > TS * 1.3) targetY = W.player.y * TS - cy - Math.sign(dy) * TS * 1.3;
@@ -77,19 +78,8 @@ window.RENDER = (() => {
     const maxX = Math.max(0, W.w * TS - view.w), maxY = Math.max(0, W.h * TS - view.h);
     let tx, ty;
     if (safe) {
-      /* 水平：地图比视口窄就整幅居中，否则在地图边界内跟随 */
-      tx = W.w * TS <= view.w ? -(view.w - W.w * TS) / 2 : U.clamp(targetX, 0, maxX);
-      if (W.h * TS <= safe.h) {
-        /* 整幅地图装得进自由带：钉进带里居中，相机不动，玩家全程可见 */
-        ty = -(safe.top + (safe.h - W.h * TS) / 2);
-      } else {
-        /* 地图比带高：先按地图边界夹，再最小幅度推相机，把玩家挡在顶部面板 / 底部控件之外。
-         * 夹的是玩家「整个身体」而非中心点：留半个地块余量，头 / 脚才不会伸进面板 / 控件。 */
-        const m = TS * 0.5;
-        ty = U.clamp(targetY, 0, maxY);
-        ty = Math.min(ty, W.player.y * TS - safe.top - m);
-        ty = Math.max(ty, W.player.y * TS - safe.bottom + m);
-      }
+      /* 不夹地图边界：玩家始终在画面中心，边缘露黑边；平滑由下面 cam 的指数插值负责 */
+      tx = targetX; ty = targetY;
     } else {
       tx = U.clamp(targetX, 0, maxX); ty = U.clamp(targetY, 0, maxY);
     }
