@@ -4,6 +4,7 @@
  * Canvas 只画世界，其余全是 DOM：文字多、要能选、要能滚，用 DOM 便宜得多。
  * 这里不含游戏规则 —— 一切状态从 W（world.js 的世界对象）读，
  * 一切玩家意图通过控制器 G（game.js）回调出去。
+ * 对话框只负责播：台词 / 说话人 / 逐字进度由 world.talkNow() 给，头像在 game/assets/avatars/。
  * ============================================================ */
 "use strict";
 
@@ -11,6 +12,7 @@ window.UI = (() => {
 
   const IDS = ["app", "stage", "canvas", "hud", "lvl", "bugs", "tests", "commits",
                "reverts", "mode", "time", "toasts", "objective", "log", "hint",
+               "talk", "talk-img", "talk-name", "talk-text", "talk-next",
                "m-title", "m-pick", "m-brief", "m-death", "m-win", "m-end", "m-codex", "m-menu", "m-revert",
                "start", "pick", "wipe", "undo-wipe", "levels", "pick-back", "pick-commits", "title-commits",
                "brief-name", "brief-text", "brief-new", "brief-go",
@@ -24,6 +26,15 @@ window.UI = (() => {
   let G = null;                 // 控制器：game.js 提供的回调集合
   let lastNote = 0;             // 日志渲染到第几条了
   let wipeArmed = 0;            // 清空进度的二次确认截止时间戳（0 = 未武装）
+
+  /* ---------------- 对话 ---------------- */
+  /* 头像直接搬自本机 dsh-tui 的像素立绘（DeepSeek 鲸鱼娘 / Claude 橙发女孩），
+     已经缩成 144×144 的本地 PNG，file:// 直开、零网络。 */
+  const TALKERS = {
+    deepseek: { name: "DeepSeek", color: "#7cf3b0", img: "assets/avatars/deepseek.png" },
+    claude:   { name: "Claude",   color: "#ff9a6a", img: "assets/avatars/claude.png" }
+  };
+  const talk = { key: "", line: null, text: "", shown: 0, visible: false, who: "" };
 
   function node(k) { return document.getElementById("gf-" + k); }
 
@@ -73,6 +84,12 @@ window.UI = (() => {
     on("menu-pick", () => G.openPick());
     on("menu-title", () => G.openTitle());
     on("revert-back", () => G.closeOverlay());
+    /* 对话框本身也是推进按钮：触屏没键盘时点它继续 */
+    if (el.talk) el.talk.addEventListener("click", ev => {
+      if (ev && ev.preventDefault) ev.preventDefault();
+      GSFX.play("ui");
+      if (G && G.talkNext) G.talkNext();
+    });
   }
   function on(key, fn) {
     if (!el[key]) return;
@@ -86,6 +103,7 @@ window.UI = (() => {
   /* ---------------- 弹窗 ---------------- */
   const MODALS = ["m-title", "m-pick", "m-brief", "m-death", "m-win", "m-end", "m-codex", "m-menu", "m-revert"];
   function show(which) {
+    talkHide();                       // 任何弹窗都盖住对话框，别让两套 UI 叠在一起
     for (const m of MODALS) {
       if (!el[m]) continue;
       if (m === which) el[m].classList.add("gf-on");
@@ -107,6 +125,76 @@ window.UI = (() => {
                : "Esc 菜单 · O 图鉴 · B 判定箱")
       : "";
   }
+
+  /* ---------------- 对话框 ----------------
+   * 教学步骤的 say 由 world.talkNow() 给出，这里只负责播：头像 / 名字 / 逐字 / 继续提示。
+   * 不是模态：玩家可以继续走、继续按 H / J，只有空格被「翻台词」优先消费（game.js 路由）。 */
+  function talkHide() {
+    talk.visible = false;
+    talk.key = "";
+    if (el.talk) el.talk.style.display = "none";
+    if (el.app) el.app.classList.remove("gf-talk-open");
+  }
+  function talkPaint(line) {
+    const id = TALKERS[line.who] ? line.who : "deepseek";
+    const who = TALKERS[id];
+    talk.who = id;
+    talk.visible = true;
+    if (el.talk) {
+      el.talk.style.display = "";
+      el.talk.style.setProperty("--gf-talk-accent", who.color);
+      el.talk.setAttribute("data-who", id);
+    }
+    if (el["talk-img"]) {
+      if (el["talk-img"].getAttribute("src") !== who.img) el["talk-img"].src = who.img;
+      el["talk-img"].alt = who.name;
+    }
+    if (el["talk-name"]) {
+      el["talk-name"].textContent = who.name;
+      el["talk-name"].style.color = who.color;
+    }
+    if (el.app) el.app.classList.add("gf-talk-open");
+  }
+  function dialog(W, dt) {
+    if (!W) { talkHide(); return; }
+    const line = WORLD.talkNow(W);
+    if (!line) { talkHide(); return; }
+    const key = line.step + ":" + line.i;
+    if (key !== talk.key) {
+      talk.key = key;
+      talk.line = line;
+      talk.text = line.text;
+      talk.shown = 0;
+      talkPaint(line);
+    }
+    talk.shown = Math.min(talk.text.length, talk.shown + Math.max(0, dt || 0) * 46);
+    const n = Math.floor(talk.shown);
+    if (el["talk-text"]) {
+      const sub = talk.text.slice(0, n);
+      if (el["talk-text"].textContent !== sub) el["talk-text"].textContent = sub;
+    }
+    const done = n >= talk.text.length;
+    if (el["talk-next"]) {
+      el["talk-next"].textContent = done
+        ? (line.wait ? "空格 / 点击继续 ▼" : "空格 / 点击关闭 ▼")
+        : "▌";
+      el["talk-next"].classList.toggle("gf-done", done);
+    }
+  }
+  function dialogOpen() { return !!talk.visible; }
+  /** 第一次按空格：把正在打的字一次性写完；已经写完就返回 false，让调用方翻下一页 */
+  function dialogSkip() {
+    if (!talk.visible || !talk.line) return false;
+    if (talk.shown >= talk.text.length) return false;
+    talk.shown = talk.text.length;
+    if (el["talk-text"]) el["talk-text"].textContent = talk.text;
+    if (el["talk-next"]) {
+      el["talk-next"].textContent = talk.line.wait ? "空格 / 点击继续 ▼" : "空格 / 点击关闭 ▼";
+      el["talk-next"].classList.add("gf-done");
+    }
+    return true;
+  }
+  function dialogHide() { talkHide(); }
 
   /* ---------------- HUD ---------------- */
   function hud(W) {
@@ -378,5 +466,6 @@ window.UI = (() => {
   function pickProgress(text) { if (el["pick-commits"]) el["pick-commits"].textContent = text; }
 
   return { init, show, hud, objective, toast, log, logReset, renderLevels, brief, briefLabel,
-           commitRows, death, win, end, codex, progressLine, pickProgress, hint, el: () => el };
+           commitRows, death, win, end, codex, progressLine, pickProgress, hint,
+           dialog, dialogOpen, dialogSkip, dialogHide, el: () => el };
 })();

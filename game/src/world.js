@@ -1,10 +1,11 @@
 /* ============================================================
  * Escape A÷ · game/src/world.js —— 「修复屎山」的世界状态机
  *
- * 这一层是纯逻辑：不认识 canvas、不认识 DOM，只有 grid / bugs / lit / player。
+ * 这一层是纯逻辑：不认识 canvas、不认识 DOM，只有 grid / bugs / lit / player / probes。
  * 这么切有两个好处：
  *   1. 整份状态可以 JSON 快照 —— commit 存档与回档就是 JSON.parse/stringify；
  *   2. 无头模拟（node 里跑 bot 通关）能直接调它，不用起浏览器。
+ * 教学内容（tut 的台词 / 触发条件）也在这里推进，UI 只负责把 talkNow() 的话播出来。
  *
  * 逻辑按 tick 推进（STEP_HZ 次/秒）：世界是 60Hz 实时，玩家位置是连续坐标，
  * 虫子和机关仍以格为单位移动（按各自的秒数节奏）。同一个 commit 回档两次，
@@ -42,6 +43,22 @@ window.WORLD = (() => {
   const JUMP_BUF = 0.14;              // 跳跃缓冲（落地前按也算数）
   const MAX_FALL = 16;                // 最大下落速度
   const EPS = 1e-4;
+
+  /* ---------------- console.log 探针 ----------------
+   * 旧版是「瞬间落到最远 6 格」的点状闪光；现在是一个真的飞出去的探针：
+   * 沿面向直线飞 LOG_TRAVEL 秒，位移仍是最远 6 格里的最后一格（与旧版同一个扫描结果）。
+   * 撞到实心地块直接停；到位或撞停都销毁，并在落点做三件事：
+   *   · 把落点周围写进光照记忆（和玩家共用 cfg.mem 的记忆窗口，默认 20 秒）
+   *   · 5×5（切比雪夫半径 2）看穿假地块
+   *   · 把 LOG_STUN_R 内的虫晃停 6 秒（暂停活动，不是杀死）
+   * 探针自己的光照也走 lightMap/lightT，所以回档会把它一起还原。 */
+  const LOG_TRAVEL = 0.2;             // 飞行时长（秒）
+  const LOG_RANGE = 6;                // 最大位移（格）—— 与旧版扫描距离一致
+  const LOG_LIGHT_R = 2.6;            // 飞行途中 / 落点的照明半径（格）
+  const LOG_REVEAL_R = 2;             // 5×5 探路（切比雪夫半径 2）
+  const LOG_REVEAL_TICKS = Math.round(10 * STEP_HZ);
+  const LOG_STUN_R = 3.9;             // 落点附近的虫被晃停（沿用旧版半径）
+  const LOG_STUN_TICKS = Math.round(6 * STEP_HZ);
 
   let LEVELS = null;
   function bindLevels(ref) { LEVELS = ref; }
@@ -186,6 +203,11 @@ window.WORLD = (() => {
       const ci = idx(W, W.layer, Math.floor(wx), Math.floor(wy));
       W.seen[ci] = 1; W.lit[ci] = W.tick;
     }
+    /* 灯 / commit / PR 的自发光：它们本来就在 tiles.js 里写了 lamp 半径，
+       但以前只收集进 W.lamps 没真的画进光照图 —— 现在每 tick 盖一遍，
+       时间戳跟着刷新，所以永远亮着，不会被 mem 窗口回收。 */
+    for (const lp of (W.lamps || [])) stampLight(W, lp.x + 0.5, lp.y + 0.5, lp.r, 1);
+
     /* 一分钟前的光照被清出窗口；窗口内的保留。
        过期不瞬间清零，而是约 1 秒淡出 —— 回收的那一下也要平滑 */
     if (W.cfg.mem > 0) {
@@ -199,6 +221,27 @@ window.WORLD = (() => {
       }
     }
   }
+  /** 往光照记忆图里盖一圈光（探针用）。
+   *  和 updateLight 的玩家光圈同一套子格坐标 / 同一套衰减曲线、同一个 lightT 时间戳，
+   *  所以探针留下的光会被 updateLight 的 cfg.mem 窗口自然回收 —— 玩家亮 20 秒，它也亮 20 秒。 */
+  function stampLight(W, wx, wy, r, strength) {
+    if (!(r > 0)) return;
+    const S = LIGHT_S, gw = W.w * S, gh = W.h * S;
+    const px = wx * S, py = wy * S, gr = r * S;
+    const gx0 = Math.max(0, Math.floor(px - gr)), gx1 = Math.min(gw - 1, Math.ceil(px + gr));
+    const gy0 = Math.max(0, Math.floor(py - gr)), gy1 = Math.min(gh - 1, Math.ceil(py + gr));
+    for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
+      const sx = (gx + 0.5) / S, sy = (gy + 0.5) / S;
+      const d = U.dist(sx, sy, wx, wy);
+      if (d > r) continue;
+      const t = d / r;
+      const k = (t < 0.55 ? 1 : (1 - t) / 0.45) * (strength == null ? 1 : strength);
+      const gi = gy * gw + gx;
+      if (k > W.lightMap[gi]) W.lightMap[gi] = k;
+      W.lightT[gi] = W.tick;
+    }
+  }
+
   /** 此刻是否在玩家光圈里（实时观测，记忆不算） */
   function observed(W, x, y) {
     const r = fogR(W);
@@ -236,6 +279,8 @@ window.WORLD = (() => {
       seen: new Array(layers.length * lv.w * lv.h).fill(0),
       reveal: new Array(layers.length * lv.w * lv.h).fill(0),
       flashes: [],
+      probes: [],                // 飞行中的 console.log 探针（可快照）
+      lastProbe: null,           // 最近一次落点，渲染 5×5 边界用
       player: { x: st.x + 0.5, y: st.y + 1 - P_S, cx: st.x, cy: st.y,
                 vx: 0, vy: 0, dir: 1, lastDx: 1, lastDy: 0,
                 grounded: false, coyote: 0, jumpBuf: 0, dropT: 0, landT: 0,
@@ -245,6 +290,7 @@ window.WORLD = (() => {
       commitLog: [], entropy: 0, reverted: 0, kills: 0, seenKinds: {},
       tick: 0, seed: opts.seed || (1234 + li * 77), rng: U.rngNew(opts.seed || (1234 + li * 77)),
       fired: {}, notes: [], toasts: [], flags: {}, tutFlags: {}, tutStep: 0,
+      tutArm: 0, talkStep: 0, talkLine: 0,
       cfg: { r: lv.fog ? lv.fog.r : 4, mem: lv.fog && lv.fog.mem != null ? lv.fog.mem : 60 },
       prReady: false, gravity: 1, jump: lv.jump || 2,
       pDeadly: lv.pDeadly !== false, maxBugs: lv.maxBugs || 40,
@@ -352,7 +398,7 @@ window.WORLD = (() => {
       dx: k.chase ? 0 : (x % 2 ? 1 : -1), dy: 0,
       attached: kind === "crawler", jumpCd: k.jump ? Math.round(k.jump * S) : null, fuse: k.fuse ? k.fuse * STEP_HZ : null,
       justJumped: 0, range: null,
-      sx: x, sy: y
+      sx: x, sy: y, hx: x, hy: y      // 出生点：带 range 的巡逻虫围着它来回
     };
     if (kind === "crawler") { b.dx = 0; b.dy = 0; }
     if (kind === "heisen") { b.dx = 1; }
@@ -363,6 +409,9 @@ window.WORLD = (() => {
     if (!inb(W, x, y)) return null;
     if (W.bugs.length >= W.maxBugs) return null;
     if (bugAt(W, x, y)) return null;
+    /* 爬墙虫是横版的专属虫：它得有个天花板可挂，俯视图里没有「上」。
+       事件 / 回档熵增如果点错模式，这里直接拒绝，别长出一只不会动的虫。 */
+    if (kind === "crawler" && W.mode !== "side") return null;
     const ch = tile(W, x, y), d = TILES.def(ch);
     if (kind !== "heisen" && kind !== "crawler" && (d.solid || d.pit || ch === "&")) return null;
     const b = makeBug(W, kind, x, y);
@@ -463,8 +512,16 @@ window.WORLD = (() => {
     const pcy = W.player.y + W.gravity * (P_S - P_H) / 2;
     if (U.dist(W.player.x, pcy, bx + 0.5, by + 0.5) > 1.6) { toast(W, "它跑开了，得重新贴上去", "warn"); return; }
     if (c.type === "test") {
+      const kk = BUGS.get(bug.kind);
+      /* 普通虫本来就不会「删了复发」，别把宝贵的配额浪费在它身上 ——
+       * 否则教学关里手滑给游荡虫盖了测试，祖传虫就再也删不掉了。 */
+      if (!kk.needsTest) {
+        sfx("fail");
+        toast(W, "「" + kk.label + "」不用盖测试 —— 配额留给祖传虫 / 本体", "warn");
+        return;
+      }
       W.tools.test--; bug.tested = true; sfx("test");
-      toast(W, "给「" + BUGS.get(bug.kind).label + "」盖了测试，现在删它不会复发", "good");
+      toast(W, "给「" + kk.label + "」盖了测试，现在删它不会复发", "good");
       flag(W, "test");
       return;
     }
@@ -477,6 +534,14 @@ window.WORLD = (() => {
   function killBug(W, bug) {
     const k = BUGS.get(bug.kind);
     if (k.needsTest && !bug.tested) {
+      /* 教学关兜底：不盖测试直接删只会挨一句提示，不会真的分裂 ——
+         否则祖传虫一裂，教学步骤永远等不到 K，PR 门也永远不开。 */
+      if (LEVELS[W.li].requireTut && W.tutStep < W.tut.length) {
+        bug.stun = Math.max(bug.stun, Math.round(1.5 * STEP_HZ));
+        sfx("fail");
+        toast(W, "教学：先按 K 给它盖测试 —— 裸删会当场裂成两只，这一步就过不去了", "warn");
+        return;
+      }
       removeBug(W, bug);
       let grew = 0;
       for (let tries = 0; tries < 14 && grew < 2; tries++) {
@@ -538,36 +603,97 @@ window.WORLD = (() => {
     let dx = p.dir, dy = 0;
     if (W.mode === "top") { dx = p.lastDx || 1; dy = p.lastDy || 0; }
     else if (p.lastDy === -1) { dx = 0; dy = -1; }
-    let tx = p.cx, ty = p.cy;
-    for (let i = 1; i <= 6; i++) {
+    /* 位移和旧版完全一致：从玩家中心朝面向扫，最远 LOG_RANGE 格，
+       撞到实心就停在最后一格。区别只是现在真的飞过去，而不是瞬移闪光。 */
+    let steps = 0;
+    for (let i = 1; i <= LOG_RANGE; i++) {
       const nx = p.cx + dx * i, ny = p.cy + dy * i;
       if (!inb(W, nx, ny) || solidAt(W, nx, ny)) break;
-      tx = nx; ty = ny;
+      steps = i;
     }
-    W.flashes.push({ x: tx, y: ty, r: 3.6, ticks: 5 * STEP_HZ, probe: true });
-    /* 探针不再是光源：只把「看穿假地块」的标记打进它覆盖的那圈格子，
-       玩家走进自己光圈时才能看到真相 */
-    const fr = 3.6;
-    for (let y = Math.floor(ty - fr); y <= Math.ceil(ty + fr); y++) for (let x = Math.floor(tx - fr); x <= Math.ceil(tx + fr); x++) {
-      if (!inb(W, x, y)) continue;
-      if (U.dist(x + 0.5, y + 0.5, tx + 0.5, ty + 0.5) > fr + 0.35) continue;
-      const i = idx(W, W.layer, x, y);
-      W.reveal[i] = Math.max(W.reveal[i], 5 * STEP_HZ);
-    }
+    W.probes.push({
+      x: p.x, y: p.y, ox: p.x, oy: p.y,
+      dx, dy, dist: steps, speed: steps / LOG_TRAVEL,
+      t: 0, lightR: LOG_LIGHT_R, seed: W.idc++
+    });
     p.logCd = 1.375;
     sfx("log");
     flag(W, "log");
-    for (const b of W.bugs) if (U.dist(b.x, b.y, tx, ty) <= 3.9) b.stun = 6 * STEP_HZ;
-    note(W, "console.log 落在 " + tx + "," + ty + "：假地块现形，范围内的虫被晃瞎 6 秒");
+    note(W, "console.log 丢出：直线飞 " + LOG_TRAVEL.toFixed(1) + " 秒，位移 " + steps + " 格");
+  }
+
+  /** 飞行中的探针：直线上按 dist/0.2 秒推进；撞到实心或飞满 0.2 秒就落在原地并销毁。
+   *  每 tick 在探针周围盖一圈光 —— 它走过的地方会按 cfg.mem 的记忆窗口留在 lightMap 里。 */
+  function updateProbes(W) {
+    if (!W.probes || !W.probes.length) return;
+    for (let i = W.probes.length - 1; i >= 0; i--) {
+      const q = W.probes[i];
+      q.t += DT;
+      if (q.dist > 0) {
+        const step = q.speed * DT;
+        const nx = q.x + q.dx * step, ny = q.y + q.dy * step;
+        const cx = Math.floor(nx), cy = Math.floor(ny);
+        if (!inb(W, cx, cy) || solidAt(W, cx, cy)) { detonateProbe(W, q); W.probes.splice(i, 1); continue; }
+        q.x = nx; q.y = ny;
+      }
+      stampLight(W, q.x, q.y, q.lightR, 1);
+      if (q.dist <= 0 || q.t >= LOG_TRAVEL - 1e-6) {
+        /* 收尾时对齐到「正好 dist 格」的位置：12 个 tick 的浮点累计不能歪 */
+        q.x = q.ox + q.dx * q.dist;
+        q.y = q.oy + q.dy * q.dist;
+        detonateProbe(W, q);
+        W.probes.splice(i, 1);
+      }
+    }
+  }
+
+  /** 探针落地：照明、5×5 看穿假地块、晃停范围内的虫。 */
+  function detonateProbe(W, q) {
+    const cx = Math.floor(q.x), cy = Math.floor(q.y);
+    /* 落点再盖一圈更亮的光，然后交给 updateLight 一起按 cfg.mem 回收 */
+    stampLight(W, q.x, q.y, q.lightR * 1.35, 1);
+    W.flashes.push({ x: q.x, y: q.y, r: q.lightR * 1.5,
+                     ticks: Math.round(0.4 * STEP_HZ), max: Math.round(0.4 * STEP_HZ), probe: true });
+    W.lastProbe = { x: cx + 0.5, y: cy + 0.5, tick: W.tick, r: LOG_REVEAL_R };
+    let hidden = 0;
+    for (let dy = -LOG_REVEAL_R; dy <= LOG_REVEAL_R; dy++) for (let dx = -LOG_REVEAL_R; dx <= LOG_REVEAL_R; dx++) {
+      const x = cx + dx, y = cy + dy;
+      if (!inb(W, x, y)) continue;
+      const i = idx(W, W.layer, x, y);
+      W.reveal[i] = Math.max(W.reveal[i], LOG_REVEAL_TICKS);
+      const ch = tile(W, x, y);
+      if (isHiddenTrap(ch)) hidden++;
+    }
+    let stunned = 0;
+    for (const b of W.bugs) {
+      const bx = b.sx != null ? b.sx : b.x, by = b.sy != null ? b.sy : b.y;
+      if (U.dist(bx + 0.5, by + 0.5, q.x, q.y) <= LOG_STUN_R) {
+        b.stun = Math.max(b.stun, LOG_STUN_TICKS);
+        stunned++;
+      }
+    }
+    if (hidden) {
+      W.tutFlags.ev_scout = W.tick;
+      note(W, "console.log 照出 " + hidden + " 处「看着不一样」的地块");
+    }
+    note(W, "console.log 停在 " + cx + "," + cy + "：5×5 探路" + (stunned ? "，晃停 " + stunned + " 只虫 6 秒" : ""));
+    sfx("tick");
+  }
+
+  /** 会被 console.log 照出原形的隐藏地块：假墙 / 假地板 / TODO 砖 / 脆板。
+   *  这几个的 look 都是别人，正常走上去才会中招。 */
+  function isHiddenTrap(ch) {
+    return ch === "&" || ch === "\"" || ch === "t" || ch === "s";
   }
 
   /* ================= commit / 回档 ================= */
   const SNAP_V = 2;
   /* commitLog 里每个 entry 自己带 snap；trail 在 60Hz 下会涨到几万点。
    * 这两样都不进快照，否则快照会自我嵌套、把 localStorage 撑爆。 */
-  const SNAP_SKIP = { api: 1, lampCov: 1, toasts: 1, tutStep: 1, tutFlags: 1,
+  const SNAP_SKIP = { api: 1, lampCov: 1, toasts: 1, tutStep: 1, tutFlags: 1, tutArm: 1,
+                      talkStep: 1, talkLine: 1,
                       commitLog: 1, trail: 1, sv: 1,
-                      onCommit: 1, onDeath: 1, onWin: 1, onToast: 1 };
+                      onCommit: 1, onDeath: 1, onWin: 1, onToast: 1, onTut: 1 };
   function snap(W) {
     const copy = { sv: SNAP_V };
     for (const k in W) {
@@ -684,6 +810,10 @@ window.WORLD = (() => {
                    onTut: W.onTut };
     for (const k in obj) W[k] = obj[k];
     for (const k in keep) if (keep[k] !== undefined) W[k] = keep[k];
+    /* 旧快照没有探针字段；回档后当前那句台词从头再放一遍（教学进度本身不退回） */
+    W.probes = W.probes || [];
+    W.lastProbe = W.lastProbe || null;
+    W.talkStep = -1; W.talkLine = 0; W.tutArm = 0;
     syncCell(W.player);
     W.trail = [];
     for (const g of W.ghosts) g.i = 0;
@@ -872,6 +1002,7 @@ window.WORLD = (() => {
       case "flipMode": {
         W.mode = a.to || (W.mode === "side" ? "top" : "side");
         W.player.vy = 0; W.player.vx = 0; W.player.grounded = false; W.player.coyote = 0;
+        if (W.mode !== "side") crawlersBecomeWalkers(W);   // 爬墙虫只在横版存在
         resolvePlayer(W);
         sfx("glitch"); toast(W, a.text || "有人重构了坐标系：现在是「" + (W.mode === "side" ? "横版" : "俯视") + "」视角", "bad"); break;
       }
@@ -1244,6 +1375,9 @@ window.WORLD = (() => {
     collide(W);
     if (p.dead) return;
 
+    /* console.log 探针：先飞、先照明、先晃停，再让虫群按 stun 跳过这一 tick */
+    updateProbes(W);
+
     /* 虫群 */
     for (const b of W.bugs.slice()) {
       if (b.stun > 0) { b.stun--; continue; }
@@ -1378,14 +1512,55 @@ window.WORLD = (() => {
     checkPr(W);
   }
 
+  /** 爬墙虫的全部行为都在这里（bugs.js 的 ai 只是空壳）：
+   *   · attached：贴在天花板上等玩家从下面经过。判定用连续坐标，不再拿「玩家格中心」比
+   *     —— 以前玩家在平台上行、虫在平台面上，两者的格子 y 相同，条件 (p.y-b.y)*g > 0 永远为假，
+   *     所以它既不掉也不动，看起来就是一只焊死的虫子。
+   *   · 脱落：按重力方向一格一格掉，碰到地面 / 坑 / 地图边界就变成普通游荡虫，
+   *     恢复它本来该有的速度与方向（以前 dx/dy 留在 0，变成 walk 之后原地抽搐）。
+   *  · 俯视模式：spawn 就拒绝生成；中途 flipMode 到 top 时，由 flipMode 把现存的转成 walk。 */
   function dropCrawlers(W) {
-    for (const b of W.bugs) {
-      if (b.kind !== "crawler" || b.attached) continue;
+    /* 旧快照可能存着「mid-flipMode 还没转掉的爬墙虫」；俯视里一律先转成游荡虫。 */
+    if (W.mode !== "side") { crawlersBecomeWalkers(W); return; }
+    const down = W.gravity > 0 ? 1 : -1;
+    const px = W.player.x, py = W.player.y;
+    for (const b of W.bugs.slice()) {
+      if (b.kind !== "crawler") continue;
+      if (b.attached) {
+        const dx = Math.abs(px - (b.x + 0.5));
+        const dy = (py - (b.y + 0.5)) * W.gravity;      // >0 = 玩家在虫的下方
+        if (dx <= 0.85 && dy > 0 && dy <= (b.range || 4)) {
+          b.attached = false;
+          b.cd = Math.round(0.12 * STEP_HZ);
+          b.sx = b.x; b.sy = b.y;
+          sfx("alarm");
+          toast(W, "头顶上有东西掉下来了", "bad");
+        }
+        continue;
+      }
       if (b.cd-- > 0) continue;
-      b.cd = Math.round(2 * S);
-      const ny = b.y + (W.gravity > 0 ? 1 : -1);
-      if (!solidAt(W, b.x, ny) && !isPitAt(W, b.x, ny)) { b.y = ny; b.sy = ny; continue; }   // 脱落 snap
-      b.kind = "walk"; b.attached = false; b.cd = Math.round(BUGS.get("walk").speed * S); b.dx = 1; b.dy = 0;
+      b.cd = Math.round(0.12 * STEP_HZ);
+      const ny = b.y + down;
+      if (!inb(W, b.x, ny) || solidAt(W, b.x, ny) || isPitAt(W, b.x, ny)) {
+        /* 落地 / 落坑：变回游荡虫。方向按玩家在哪边给，避免 dx=0 原地抽搐。 */
+        b.kind = "walk"; b.attached = false;
+        b.cd = Math.round(BUGS.get("walk").speed * S);
+        b.dx = W.player.x < b.x + 0.5 ? -1 : 1; b.dy = 0;
+        b.sx = b.x; b.sy = b.y;
+        continue;
+      }
+      b.y = ny; b.sy = ny;
+    }
+  }
+
+  /** 切到俯视时爬墙虫没有立足的「上」，统一转成游荡虫（不凭空消失，虫数不变）。 */
+  function crawlersBecomeWalkers(W) {
+    for (const b of W.bugs) {
+      if (b.kind !== "crawler") continue;
+      b.kind = "walk"; b.attached = false;
+      b.cd = Math.round(BUGS.get("walk").speed * S);
+      b.dx = b.dx || (U.rnd(W.rng) < 0.5 ? -1 : 1); b.dy = 0;
+      b.sx = b.x; b.sy = b.y;
     }
   }
 
@@ -1426,9 +1601,14 @@ window.WORLD = (() => {
     if (W.onWin) W.onWin();
   }
 
-  /* ================= 教学 =================
+  /* ================= 教学 / 对话 =================
    * 教学进度存在 tutFlags / tutStep 里，且不进快照：
-   * 回档会把世界还原到 commit 那一刻，但不该把「你已经学会的东西」也退回。 */
+   * 回档会把世界还原到 commit 那一刻，但不该把「你已经学会的东西」也退回。
+   *
+   * 每一步可以带 say:[{who,text}]，UI 会把它显示成带头像的对话框：
+   *   · wait:true 的步骤：玩家看完最后一句再按空格 → 推进到下一步；
+   *   · 其余步骤：对话只是旁白，玩家可以边读边操作，条件满足就自动推进。
+   * 台词进度（talkLine/talkStep）也不进快照：回档后当前这句从头再放一遍。 */
   function flag(W, name) {
     const f = W.tutFlags;
     f["ev_" + name] = W.tick;
@@ -1440,8 +1620,10 @@ window.WORLD = (() => {
       case "start": return true;
       case "move": return (f.cnt_move || 0) >= (st.n || 1);
       case "nearCommit": return !!f.ev_nearCommit;
-      case "commit": return !!f.ev_commit;
-      case "log": return !!f.ev_log;
+      case "commit": return (f.cnt_commit || 0) >= (st.n || 1);
+      /* log 也认「进入这一步之后」：在上一段对白里提前乱按 J 不算，
+         否则第一发探针可能落在虫群外，后面「被晃停的虫」这一课就演不出来了。 */
+      case "log": return (f.cnt_log || 0) >= (st.n || 1) && (f.ev_log || 0) >= (W.tutArm || 0);
       case "kill": return (f.cnt_kill || 0) >= (st.n || 1);
       case "test": return !!f.ev_test;
       case "revert": return W.reverted >= (st.n || 1);
@@ -1449,11 +1631,32 @@ window.WORLD = (() => {
       case "tick": return W.tick >= Math.round((st.n || 0) * STEP_HZ);
       case "bugsLeft": return W.bugs.length <= (st.n == null ? 0 : st.n);
       case "pr": return W.prReady;
+      /* 走进某个格子附近：at:[x,y] + r（切比雪夫半径）。教学关用它卡住「该丢 log 了」的时机。 */
+      case "zone": {
+        const a = st.at || [0, 0], r = st.r == null ? 0 : st.r;
+        return Math.abs(W.player.cx - a[0]) <= r && Math.abs(W.player.cy - a[1]) <= r;
+      }
+      /* 第一次把 console.log 丢到隐藏陷阱附近（doLog 落点 5×5 里有 & / " / t / s）。
+         只认「进入当前步骤之后」的探路，避免开场随手丢一条就算数。 */
+      case "scout": return !!f.ev_scout && (!W.tutArm || f.ev_scout >= W.tutArm);
       default: return true;
     }
   }
   /** 教学推进时把进度交给宿主存档（续关不重来） */
   function syncTut(W) { if (W.onTut) W.onTut(W.tutStep, W.tutFlags); }
+  /** 进入某一步：重置台词进度，记下这一步是第几 tick 开始的（scout 判定要用）。 */
+  function enterTutStep(W) {
+    W.talkStep = W.tutStep;
+    W.talkLine = 0;
+    W.tutArm = W.tick;
+  }
+  function advanceTut(W) {
+    W.tutStep++;
+    W.tutFlags.tutAck = 1;
+    enterTutStep(W);
+    sfx("uiOk");
+    syncTut(W);
+  }
   function runTut(W) {
     if (W.tutStep >= W.tut.length) {
       /* 教学走完时如果正站在 PR 门前等着，就直接放行，不用再踩一次 */
@@ -1461,14 +1664,46 @@ window.WORLD = (() => {
       return;
     }
     const st = W.tut[W.tutStep];
-    if (st.wait) return;                      // 等玩家按空格确认（UI 调 tutAck）
-    if (tutDone(W, st)) { W.tutStep++; syncTut(W); }
+    if (st.wait) return;                      // 等玩家按空格确认（UI 调 tutAck / talkNext）
+    if (tutDone(W, st)) { W.tutStep++; enterTutStep(W); syncTut(W); }
   }
   function tutAck(W) {
     if (W.tutStep >= W.tut.length) return;
-    if (W.tut[W.tutStep].wait) { W.tutStep++; W.tutFlags.tutAck = 1; sfx("uiOk"); syncTut(W); }
+    const st = W.tut[W.tutStep];
+    if (!st.wait) return;
+    if (st.say && st.say.length && W.talkLine < st.say.length) { talkNext(W); return; }
+    advanceTut(W);
   }
   function tutNow(W) { return W.tutStep < W.tut.length ? W.tut[W.tutStep] : null; }
+
+  /** 当前正在显示的那句台词；没有对话时返回 null。 */
+  function talkNow(W) {
+    if (!W || W.tutStep >= W.tut.length) return null;
+    const st = W.tut[W.tutStep];
+    if (!st || !st.say || !st.say.length) return null;
+    if (W.talkStep !== W.tutStep) { W.talkStep = W.tutStep; W.talkLine = 0; }
+    if (W.talkLine >= st.say.length) return null;
+    const line = st.say[W.talkLine];
+    if (!line || !line.text) return null;
+    return { who: line.who || "deepseek", text: line.text,
+             i: W.talkLine, n: st.say.length, step: W.tutStep, wait: !!st.wait };
+  }
+  /** 空格 / 点击：先翻台词；最后一句之后，wait 步骤直接推进到下一步。 */
+  function talkNext(W) {
+    if (!W) return false;
+    const cur = talkNow(W);
+    if (!cur) return false;
+    const st = W.tut[W.tutStep];
+    if (W.talkLine < st.say.length - 1) {
+      W.talkLine++;
+      sfx("ui");
+      return true;
+    }
+    W.talkLine = st.say.length;
+    sfx("uiOk");
+    if (st.wait) advanceTut(W);
+    return true;
+  }
 
   /* ================= 杂项 ================= */
   function toast(W, text, tone) {
@@ -1485,6 +1720,7 @@ window.WORLD = (() => {
 
   return {
     STEP_HZ, DT, BUG_HIT, bindLevels, create, tick, act, tutAck, tutNow,
+    talkNow, talkNext,
     revert, snap, restore, pushCommit, doCommit, atCommitTile,
     tile, look, setTile, dyn, observed, brightness, memLeft, fogR, updateLight, solidAt, bugBlock, isPitAt, supportAt,
     spawn, removeBug, killBug, bugAt, adjacentBug, explode, die, inb, idx, keyOf,

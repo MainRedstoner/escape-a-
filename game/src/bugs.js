@@ -24,6 +24,15 @@ window.BUGS = (() => {
     return Math.max(1, Math.round(k.speed * S * (0.8 + 0.4 * W.rnd())));
   }
 
+  /** 带 range 的虫围着出生点巡逻（教学关的祖传虫不能一口气走没影）。
+   *  hx/hy 是 makeBug 里的出生格；旧快照没有就当场补上，回档也能用。 */
+  function clampPatrol(b) {
+    if (!b.range) return;
+    if (b.hx == null) { b.hx = b.x; b.hy = b.y; }
+    if (b.dx && Math.abs(b.x + b.dx - b.hx) > b.range) b.dx = -b.dx;
+    if (b.dy && Math.abs(b.y + b.dy - b.hy) > b.range) b.dy = -b.dy;
+  }
+
   /* ---------------- 种类表 ---------------- */
   const KINDS = {
     docile: {
@@ -47,6 +56,7 @@ window.BUGS = (() => {
       ai(W, b) {
         if (b.cd-- > 0) return;
         b.cd = stepCd(W, this);
+        clampPatrol(b);
         if (!W.move(b, b.dx, b.dy)) { b.dx = -b.dx; b.dy = -b.dy; W.move(b, b.dx, b.dy); }
       }
     },
@@ -76,6 +86,7 @@ window.BUGS = (() => {
       ai(W, b) {
         if (b.cd-- > 0) return;
         b.cd = stepCd(W, this);
+        clampPatrol(b);
         if (!W.move(b, b.dx, b.dy)) { b.dx = -b.dx; b.dy = -b.dy; W.move(b, b.dx, b.dy); }
       }
     },
@@ -135,16 +146,12 @@ window.BUGS = (() => {
       }
     },
     crawler: {
-      label: "爬墙虫", hint: "贴在墙上不动，等你从下面走过就掉下来。抬头看是没用的。",
-      speed: 2, lethal: true,
-      ai(W, b) {
-        if (!b.attached) return;                 // 掉落由 world.dropCrawlers 接管
-        const p = W.player;
-        if (Math.abs(p.x - b.x) <= 1 && (p.y - b.y) * W.gravity > 0 && Math.abs(p.y - b.y) <= (b.range || 4)) {
-          b.attached = false; b.cd = Math.round(1 * S);
-          W.toast("头顶上有东西掉下来了", "bad");
-          W.sfx("alarm");
-        }
+      label: "爬墙虫", hint: "只在横版出现。贴在天花板上等你从下面经过，然后整只掉下来 —— 抬头看是没用的。",
+      speed: 2, lethal: true, sideOnly: true,
+      ai() {
+        /* 贴上 / 脱落 / 落地都由 world.dropCrawlers 用连续坐标统一处理。
+         * 这里刻意什么都不做：以前这段 AI 拿「格子中心」判断玩家在不在下方，
+         * 玩家站在同一行平台上时永远判不到，虫就焊在天花板上不动了。 */
       }
     },
     timer: {
@@ -184,7 +191,10 @@ window.BUGS = (() => {
   function isLethal(b) {
     const k = get(b.kind);
     if (b.kind === "egg") return false;
-    return !!k.lethal && !(b.frozen > 0);
+    /* 被 console.log 晃停（stun）或被光照冻住（frozen）时，它连爬都爬不动，
+     * 自然也撞不死人 —— 否则教学关「丢 log 让虫暂停 → 贴上去修」根本走不通：
+     * 玩家一靠近就被一只「暂停中」的虫撞死。醒来之后才恢复致死。 */
+    return !!k.lethal && !(b.frozen > 0) && !(b.stun > 0);
   }
 
   /** 这只虫现在能不能被「修」掉 */

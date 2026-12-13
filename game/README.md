@@ -1,10 +1,14 @@
 # 修复屎山 —— 仓库里的小游戏
 
-双击 **`game/index.html`** 就能玩。和主线一样：零依赖、零构建、`file://` 直开，
-只用原生 Canvas / DOM / WebAudio。它是独立小游戏，但**存档与主线完全隔离**（见下）。
+双击 **`game/index.html`** 就能玩；根目录还留了一个带启动画面的入口 **`bugfix-game.html`**，
+它会原样转发 `?level=` / `?box=` / `?perf=` 等参数，然后自动跳进 `game/index.html`（`?stay=1` 可停在入口页）。
+和主线一样：零依赖、零构建、`file://` 直开，只用原生 Canvas / DOM / WebAudio。
+它是独立小游戏，但**存档与主线完全隔离**（见下）。
 
 玩法一句话：在一座屎山里跑动、躲甲虫（bug）、在 `-o-` 上落 commit 当存档，
-把虫修干净之后 PR 门才会亮起，踩上去进下一关。
+把虫修干净之后 PR 门才会亮起，踩上去进下一关。引导关是一条一格高的横向走廊，
+Claude 和 DeepSeek 会在对话框里一步步教你：丢 log 照明并晃停甲虫 → 修普通虫和祖传虫 →
+commit → 再用 log 探出 5×5 里的隐藏陷阱。
 
 移动是**连续坐标 + AABB 碰撞**，世界按 60Hz 实时推进：玩家可以平滑地跑、跳、贴墙滑，
 虫子和机关保留格子逻辑，但按自己的秒数节奏移动。
@@ -20,8 +24,8 @@
 | --- | --- |
 | `WASD` | 移动（`方向键` 同效）。**实时制**：你平滑地跑，虫和机关按自己的节奏动 |
 | `H` | 修虫（fix）。靠近它（判定箱中心距 ≤1.6 格，对角贴着也算）按住引导 0.375 秒；引导期间可以移动，只要完成那一刻不出这个圈就算修好，跑远了会提示重贴 |
-| `K` | 盖测试（配额）。祖传虫必须先盖测试再删，否则当场变两只 |
-| `J` | 丢 `console.log` 探针：照亮前方 + 让假墙 / 假地板现形 |
+| `K` | 盖测试（配额）。祖传虫必须先盖测试再删，否则当场变两只；普通虫不消耗配额（免得教学关里手滑把配额花光） |
+| `J` | 丢 `console.log` 探针：沿视线**直线飞 0.2 秒**，位移与旧版一致（最远 6 格），撞到实心就停；飞行途中照亮一路，落点 5×5 看穿假地块，范围内的虫晃停 6 秒（**暂停期间不致死**，醒了才恢复）。探针的光和玩家共用照明记忆窗口（黑暗关都是 20 秒） |
 | `空格` | 站在 `-o-` 上落一个 commit（`Enter` 同效，菜单里它也是确认键）；教学提示也要按它确认 |
 | `W` / `↑` | 横版里起跳：固定 2 格高，带土狼时间和跳跃缓冲；跑动中起跳能跨 2 格坑 |
 | `S` / `↓` | 横版里快速下落；站在单杠平台 `+` 上时按它直接下穿。坑和玻璃渣踩不下去（挡住了） |
@@ -45,6 +49,12 @@
 「全部重置」回默认摆位；布局只是 UI 配置，不进世界快照、不碰主线存档。
 触屏模式下目标框挪到左上、日志挪到右上（`max-width: 900px` 收起日志）。
 
+**对话**：教学步骤可以带 `say:[{who,text}]`，底部会弹出终端风对话框，左边是头像
+（`game/assets/avatars/` 下从 `dsh-tui` 立绘缩出来的 DeepSeek / Claude 像素图），
+右边逐字显示；空格第一下补完当前句、第二下翻页，也可以直接用鼠标 / 手指点对话框。
+对话框不是模态：边读边跑、边按 `H` / `J` 都可以，只有空格被「翻台词」优先消费。
+`wait:true` 的步骤要读到最后一句再按空格才会推进；其余步骤是对白，条件满足就自动过。
+
 死亡不惩罚你多少时间，只惩罚你**回档**：回档会把地形、虫群、照明记忆一起还原，
 但**每两次回档，屎山自己长一层熵**（`mutate` 点长虫）—— 越挣扎越脏。
 
@@ -54,26 +64,35 @@
 以角色为圆心的一个圆内是**实时可见**；走出光圈后，最近 `fog.mem` 秒内更新过的光照会保留
 （保持记忆亮度，不随时间继续变暗），超过窗口的光照逐出，那块地回到遮罩状态。
 光圈每 tick 都在更新，所以原地不动也不会让脚下的记忆过期。
-灯（`l`）、commit 点（`o`）、PR 门（`P`）自带光源，永远看得见。
+灯（`l`）、commit 点（`o`）、PR 门（`P`）自带光源，永远看得见（`tiles.js` 的 `lamp` 半径）。
+`console.log` 探针飞过 / 落点写进的是**同一张光照记忆图**：它照过的路在 `fog.mem` 秒内
+和玩家自己照过的一样保留，黑暗关的 `mem` 统一是 20 秒。
 
-第 1 关 `fog.r = 0` —— 全图常亮，专门用来看清所有东西；从第 2 关开始就没人给你开灯了。
+第 1 关是 1 格高的横版走廊（`fog.r=3.2 / mem=20`）：开局只看得清身边 3 格左右，
+第一发 `J` 就是教学的一部分 —— 探针照亮前面、把虫晃停，你才敢往前走。
+之后每一关也都是 20 秒记忆，灯只是给你几个不会忘的锚点。
 
 ## 三、目录
 
 ```
+bugfix-game.html      根目录入口：启动画面 + 参数转发（?stay=1 停留）
 game/index.html       页面骨架 + <script> 顺序（引擎永远最后）
+game/assets/avatars/  对话框头像：deepseek.png / claude.png（从 dsh-tui 立绘缩成 144×144）
 game/src/game.css     全部样式（类名前缀 gf-，配色接主线主题变量）
 game/src/util.js      数学 / 哈希 / 输入表 + 摇杆模拟向量（含"键位打乱"给阴间事件用）
 game/src/sfx.js       WebAudio 程序化音效与环境音，零音频素材
 game/src/tiles.js     地块图例：一个字符 = 一种地形，纯数据
 game/src/bugs.js      甲虫种类表 + AI（ai(W,b) 只碰 W 给的窄接口）
-game/src/world.js     世界：建关 / 推进 tick / 照明记忆 / commit 快照 / 回档 / 事件脚本
-game/src/levels.js    关卡数据（纯 ASCII 地图 + 机关 + 事件），见文件头字段说明
-game/src/render.js    只负责画：地块、虫、光、后期（闪白 / 抖屏）
-game/src/ui.js        只负责 DOM：HUD、目标、日志、九个弹窗、图鉴
+game/src/world.js     世界：建关 / 推进 tick / 照明记忆 / console.log 探针 / commit 快照 / 回档 / 教学对话
+game/src/levels.js    关卡数据（纯 ASCII 地图 + 机关 + 事件 + 对话），见文件头字段说明
+game/src/render.js    只负责画：俯视 / 横版两套地块、虫、光、探针、后期（闪白 / 抖屏）
+game/src/ui.js        只负责 DOM：HUD、目标、日志、九个弹窗、图鉴、对话框
 game/src/touch.js     触屏层：万向调速摇杆 + 虚拟按键 + 键位布局调试（检测到触屏才挂出来）
 game/src/game.js      主循环 + 状态机 + 按键路由 + 存档接线 + BUGFIX.mount()
 ```
+
+横版地形是**另一套画法**（`render.js` 的 `paintTileSide` / `sideRock` / `sideStrip`）：
+地面只画脚下一条岩层切面，墙是带层理和露头高光的岩壁，和俯视那套暖色地砖不共用任何绘制函数。
 
 状态与表现严格分开：`world.js` 是纯逻辑（可整份 `JSON.stringify`），`render.js` / `ui.js` 只读它。
 所以 commit 是**全量快照**，回档后重放完全一致（`.tmp` 里的无头机器人会断言这一点）。
@@ -93,7 +112,7 @@ python tools/check_js.py            # 会连 game/src/*.js 一起扫
 python tools/validate_game.py       # 关卡静态校验：行宽、图例、虫位、配额、几何可达、事件动作
 ```
 
-URL 参数：`game/index.html?level=3` 直跳某关简报（未解锁会被拽回第 1 关），`?box=1` 启动即显示判定箱（调试），`?perf=1` 右上角显示帧率与 `RENDER.draw` 耗时。
+URL 参数：`game/index.html?level=3` 直跳某关简报（未解锁会被拽回第 1 关），`?box=1` 启动即显示判定箱（调试），`?perf=1` 右上角显示帧率与 `RENDER.draw` 耗时。根目录入口同样认这些参数：`bugfix-game.html?level=3` 会原样转发；`bugfix-game.html?stay=1` 停在入口页不自动跳。
 
 控制台句柄：`BUGFIX.state` / `BUGFIX.world`（世界状态）/ `BUGFIX.ctl.*`（切状态），
 算法在 `WORLD.*`（如 `WORLD.brightness(BUGFIX.world, x, y)`），进度在 `GSAVE`。
@@ -105,11 +124,18 @@ URL 参数：`game/index.html?level=3` 直跳某关简报（未解锁会被拽�
 ## 六、关卡怎么加
 
 1. 在 `game/src/levels.js` 末尾追加一份对象：`w/h` 必须等于 `rows` 的行列数，图例见 `tiles.js`。
+   **改老关卡的地图 / 教学结构时把 `rev` 加一**（没有就是 1）：`game.js` 会把这个 id 的旧 commit
+   与旧教学进度丢掉，避免从一张已经不存在的旧地图快照里恢复。
 2. 想加新地块就改 `tiles.js`，新虫种就改 `bugs.js` —— 两边都要给 `hint`，图鉴会自动长出来。
+   横版里的虫可以写 `range: 2` 围着出生点巡逻（不带就是全图走）；爬墙虫只在 `mode:"side"` 生成。
 3. 阴间脚本写在 `events[]` 里（`when: tick|onEnter|onKillKind|onRevert|onCommit|onBug|onPr`）。
    `when:"tick"` 的 `at` 是**秒数**；动作自带的坐标一律塞进 `acts:[{act:…, at:[x,y]}]`，
    同一行写两个 `at:` 会被后者覆盖 —— 校验器会抓这个。
-4. 跑 `python tools/validate_game.py`，必须"关卡校验通过"。
+4. 教学 `tut[]` 除了 `when`（`move|log|kill|test|commit|nearCommit|zone|scout|bugsLeft|pr|dead|revert|tick`），
+   还可以带 `wait:true` + `say:[{who:"deepseek"|"claude", text:"…"}]` 弹对话框；
+   `when:"zone"` 用 `at:[x,y]` + `r`（切比雪夫半径）在特定位置引入台词，
+   `when:"scout"` 等的是「本次进入这一步之后，console.log 的 5×5 里照出过隐藏地块」。
+5. 跑 `python tools/validate_game.py`，必须"关卡校验通过"。
 
 ## 七、以后怎么接进视觉小说
 
@@ -124,3 +150,7 @@ const handle = BUGFIX.mount(document.getElementById("minigame-slot"));
 `src/engine.js` 的 `applyNode()`、`tools/simulate_playthrough.py`、`tools/validate_script.py`
 和 `STORY_GUIDE.md` 的节点表（见仓库根 `AGENTS.md` 第三节）。
 另外小游戏目前自己 `requestAnimationFrame` 跑循环，嵌进主线时要考虑与引擎循环的暂停 / 恢复。
+
+对话框头像用的是 `game/assets/avatars/` 的相对路径（相对 `game/index.html`）。
+真正嵌进根目录 `index.html` 时，要么把这两张图一起放到根目录可访问的位置，要么在
+`ui.js` 的 `TALKERS` 里把 `img` 改成宿主给的前缀 —— 现在是给「双击 game/index.html」准备的。

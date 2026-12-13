@@ -1,7 +1,9 @@
 /* ============================================================
  * Escape A÷ · game/src/render.js —— Canvas 2D 渲染层
  *
- * 全部图形都是代码画的（零素材），只用世界状态做输入，不改状态。
+ * 世界、地形、虫、光、后期全部是代码画的；只有对话框里的两张像素头像用的是
+ * game/assets/avatars/ 下的本地 PNG（从 dsh-tui 的立绘缩下来的），其余零素材。
+ * 只用世界状态做输入，不改状态。
  * 逻辑 60 tick/秒：玩家直接画连续坐标；虫子画世界推进的连续位置 sx/sy（身体、致死判定、B 键
  * 红框同源 —— 身体滑到哪儿判定就在哪儿），机关和 CI 用指数平滑插值，避免格子跳变。
  * 横版额外画视差背景、平台高光、坑的深度渐变和落地尘土；俯视保持原来的黑底。
@@ -91,25 +93,30 @@ window.RENDER = (() => {
     fx.white *= Math.pow(0.05, dt); fx.glitch *= Math.pow(0.02, dt);
     const ox = -cam.x + (sh ? (Math.random() - 0.5) * 18 * sh : 0);
     const oy = -cam.y + (sh ? (Math.random() - 0.5) * 18 * sh : 0);
+    const oxR = Math.round(ox), oyR = Math.round(oy);
 
     ctx.save();
-    ctx.translate(Math.round(ox), Math.round(oy));
+    ctx.translate(oxR, oyR);
 
     drawBackdrop(W);
     const x0 = Math.floor(cam.x / TS) - 1, y0 = Math.floor(cam.y / TS) - 1;
     drawTiles(W, x0, y0, cols, rowsN);
     drawHazardsBack(W, x0, y0, cols, rowsN);
     drawEntities(W);               // 无条件渲染所有甲虫，但会被后面的黑暗遮罩挡住
-    drawPlayer(W, dt);
     drawParticles();
     ctx.restore();
 
-    drawFog(W);                    // 整屏黑暗遮罩：光圈在这里擦出来，才不会一格一格的
+    drawFog(W, oxR, oyR);          // 整屏黑暗遮罩：光圈在这里擦出来，才不会一格一格的
 
+    /* 黑暗之后的一层，从下往上：CI 红光 → 探针 / 落点 → commit / PR 信标 → 玩家。
+     * 玩家画在 commit 图标之后（上层）：站在 -o- 上时，图标不该压在身上。
+     * 同时玩家处在自己的光圈中心，永远可见，不需要被黑暗再盖一次。 */
     ctx.save();
-    ctx.translate(Math.round(-cam.x), Math.round(-cam.y));
+    ctx.translate(oxR, oyR);
     drawHazardsFront(W, dt);       // CI 红光：在黑暗之上
+    drawProbes(W);                 // console.log：飞行体 + 落点 5×5 边界 + 爆点
     drawOverlayMarks(W);           // commit / PR：穿黑暗可见
+    drawPlayer(W, dt);             // 玩家在最上层（判定框 / 施法环也跟着在最上层）
     ctx.restore();
 
     drawScreenFx(W);
@@ -234,12 +241,18 @@ window.RENDER = (() => {
       const x = x0 + i, y = y0 + j;
       if (!WORLD.inb(W, x, y)) { continue; }
       const raw = WORLD.tile(W, x, y);
+      const rev = W.reveal[WORLD.idx(W, W.layer, x, y)] > 0;
       const shown = WORLD.look(W, x, y);
       if (shown === "_") continue;                 // 空气：什么都不画
       ctx.globalAlpha = 1;
-      paintTile(W, x, y, shown, true);
-      /* 被探针看穿的地块：画一圈红虚线，说明「真相和刚才看到的不一样」 */
-      if (W.reveal[WORLD.idx(W, W.layer, x, y)] > 0 && raw !== shown) trickTile(W, x, y, raw);
+      /* 横版是另一套地形画法：平面模式的「一格地砖」在这里是贴在玩家身上的，
+         所以地面只画脚下的一条岩层切面，墙画成带层理的岩壁。两套绝不共用。 */
+      if (W.mode === "side") paintTileSide(W, x, y, shown);
+      else paintTile(W, x, y, shown, true);
+      /* 被探针看穿的地块：画一圈红虚线，说明「真相和刚才看到的不一样」。
+       * 注意不能拿 raw !== shown 判断 —— look() 在 reveal>0 时已经返回 raw 了，
+       * 那样永远画不出来（以前的红虚线就是被这个条件吃掉的）。 */
+      if (rev && TILES.lookOf(raw) !== raw) trickTile(W, x, y, raw, W.mode === "side");
     }
   }
 
@@ -410,6 +423,300 @@ window.RENDER = (() => {
     }
   }
 
+  /* ================= 横版地形（和俯视完全两套） =================
+   * 俯视的「一格地砖」在横版里会直接糊在玩家身上：横版的地面其实是脚下那条岩层切面，
+   * 墙是带层理、断口和露头高光的岩壁。这里全部重画，不共用 floor() 的配色与形状。
+   * 地形仍然按本色画满，黑暗交给后面的整屏遮罩。 */
+
+  /** 脚下那条岩层切面：贴在格子**底部**，不是一格实心砖 */
+  function sideStrip(px, py, n, accent) {
+    const h = Math.max(3, Math.round(TS * 0.10));
+    const top = py + TS - h;
+    ctx.fillStyle = "#08110e";
+    ctx.fillRect(px, top, TS, h);
+    ctx.fillStyle = "rgba(124,243,176,.16)";
+    ctx.fillRect(px, top, TS, 1.5);
+    ctx.fillStyle = "rgba(0,0,0,.4)";
+    ctx.fillRect(px, py + TS - 2, TS, 2);
+    /* 支撑梁 / 垂下来的线：让地面有厚度，而不是贴图 */
+    if (n > 0.70) {
+      ctx.fillStyle = "rgba(96,150,128,.14)";
+      ctx.fillRect(px + TS * (0.18 + n * 0.32), top + 2, 2, h + 1);
+    }
+    if (n < 0.18) {
+      ctx.fillStyle = "rgba(255,198,110,.12)";
+      ctx.fillRect(px + TS * 0.5, top - 2, TS * 0.28, 1.5);
+    }
+    if (accent) {
+      ctx.fillStyle = accent;
+      ctx.fillRect(px, top, TS, 1.5);
+    }
+  }
+
+  /** 岩壁：层理 + 露头高光 + 断口，只有露出来的面才亮 */
+  function sideRock(W, x, y, px, py, n) {
+    const up = WORLD.solidAt(W, x, y - 1);
+    const lf = WORLD.solidAt(W, x - 1, y);
+    const rt = WORLD.solidAt(W, x + 1, y);
+    const dn = WORLD.solidAt(W, x, y + 1);
+    const enclosed = up && lf && rt && dn;
+    const g = 11 + Math.floor(n * 9);
+    ctx.fillStyle = "rgb(" + Math.max(0, g - 2) + "," + (g + 6) + "," + (g + 3) + ")";
+    ctx.fillRect(px, py, TS, TS);
+    if (enclosed) {
+      /* 被四面岩层包住的填充块：低对比，别抢走廊的视觉 */
+      if (n > 0.86) {
+        ctx.fillStyle = "rgba(120,220,170,.04)";
+        ctx.fillRect(px + TS * 0.2, py + TS * 0.4, TS * 0.4, 1);
+      }
+      return;
+    }
+    /* 沉积层理：三条不等宽的横纹 */
+    for (let k = 0; k < 3; k++) {
+      const yy = py + TS * (0.18 + k * 0.27) + (n - 0.5) * 5;
+      const ww = TS * (0.35 + U.hash2(x, y * 7 + k, W.seed) * 0.6);
+      ctx.fillStyle = "rgba(" + (32 + k * 12) + "," + (66 + k * 14) + "," + (56 + k * 10) + ",.26)";
+      ctx.fillRect(px + TS - ww - 2, yy, ww, 1.3);
+    }
+    /* 零星的数据碎屑（琥珀 / 青绿） */
+    for (let k = 0; k < 2; k++) {
+      const hx = U.hash2(x * 3 + k, y, W.seed), hy = U.hash2(x, y * 5 + k, W.seed + 3);
+      ctx.fillStyle = k ? "rgba(124,243,176,.20)" : "rgba(255,188,96,.18)";
+      ctx.fillRect(px + 3 + hx * (TS - 8), py + 3 + hy * (TS - 8), 2, 2);
+    }
+    if (!up) {                                  // 露头：平台顶面
+      ctx.fillStyle = "rgba(124,243,176,.34)";
+      ctx.fillRect(px, py, TS, 2);
+      ctx.fillStyle = "rgba(180,255,220,.10)";
+      ctx.fillRect(px, py + 2, TS, 2);
+      if (n > 0.58) {                           // 岩缝里的一撮 // 草
+        ctx.fillStyle = "rgba(124,243,176,.22)";
+        ctx.fillRect(px + TS * (0.2 + n * 0.5), py - 2, 1.5, 3);
+      }
+    }
+    if (!lf) { ctx.fillStyle = "rgba(0,0,0,.34)"; ctx.fillRect(px, py, 2, TS); }
+    if (!rt) { ctx.fillStyle = "rgba(0,0,0,.24)"; ctx.fillRect(px + TS - 2, py, 2, TS); }
+    if (!dn) { ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fillRect(px, py + TS - 3, TS, 3); }
+    if (n > 0.78) {                             // 断口
+      ctx.strokeStyle = "rgba(0,0,0,.4)"; ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(px + TS * 0.62, py + 4);
+      ctx.lineTo(px + TS * 0.55, py + TS * 0.4);
+      ctx.lineTo(px + TS * 0.7, py + TS * 0.7);
+      ctx.stroke();
+    }
+  }
+
+  /** 深坑：横版看到的是断口 + 纵深，不是俯视那套紫色旋涡 */
+  function sideChasm(W, x, y, px, py, n) {
+    ctx.fillStyle = "#020405";
+    ctx.fillRect(px, py, TS, TS);
+    const g = ctx.createLinearGradient(0, py, 0, py + TS);
+    g.addColorStop(0, "rgba(70,34,96,.30)");
+    g.addColorStop(0.45, "rgba(20,10,30,.12)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(px, py, TS, TS);
+    /* 上沿的断口：上一格不是实心才画 */
+    if (!WORLD.solidAt(W, x, y - 1)) {
+      ctx.strokeStyle = "rgba(120,92,64,.7)"; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(px, py + 4);
+      ctx.lineTo(px + TS * 0.32, py);
+      ctx.lineTo(px + TS * 0.62, py + 3);
+      ctx.lineTo(px + TS, py + 1);
+      ctx.stroke();
+    }
+    /* 纵深：两侧往下的暗线 */
+    ctx.strokeStyle = "rgba(80,60,100,.22)";
+    ctx.beginPath();
+    ctx.moveTo(px + 4, py + 4); ctx.lineTo(px + 10, py + TS);
+    ctx.moveTo(px + TS - 4, py + 2); ctx.lineTo(px + TS - 12, py + TS);
+    ctx.stroke();
+    ctx.fillStyle = "rgba(160,110,220,.10)";
+    ctx.fillRect(px + TS * 0.2, py + TS * 0.7, TS * 0.6, 1.5);
+  }
+
+  /** 单向平台：一根架在顶部的金属梁 + 吊索 */
+  function sideOneway(W, x, y, px, py) {
+    const h = Math.max(4, TS * 0.14);
+    ctx.fillStyle = "#0a120f";
+    ctx.fillRect(px, py, TS, TS);
+    ctx.fillStyle = "rgba(36,52,44,.7)";
+    ctx.fillRect(px, py, TS, h);
+    ctx.fillStyle = "rgba(190,230,200,.38)";
+    ctx.fillRect(px, py, TS, 2);
+    ctx.fillStyle = "rgba(0,0,0,.4)";
+    ctx.fillRect(px, py + h - 2, TS, 2);
+    ctx.strokeStyle = "rgba(120,150,130,.35)"; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(px + TS * 0.2, py + h); ctx.lineTo(px + TS * 0.28, py + TS * 0.8);
+    ctx.moveTo(px + TS * 0.8, py + h); ctx.lineTo(px + TS * 0.72, py + TS * 0.8);
+    ctx.stroke();
+    if (WORLD.solidAt(W, x, y - 1)) {
+      ctx.strokeStyle = "rgba(120,150,130,.25)";
+      ctx.beginPath();
+      ctx.moveTo(px + TS * 0.25, py); ctx.lineTo(px + TS * 0.25, py - TS * 0.4);
+      ctx.moveTo(px + TS * 0.75, py); ctx.lineTo(px + TS * 0.75, py - TS * 0.4);
+      ctx.stroke();
+    }
+  }
+
+  function sideLamp(px, py, n) {
+    const cx = px + TS * 0.5, cy = py + TS * 0.42;
+    ctx.strokeStyle = "rgba(90,120,100,.5)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(cx, py + 2); ctx.lineTo(cx, cy - TS * 0.14); ctx.stroke();
+    ctx.fillStyle = "#101a15";
+    ctx.fillRect(cx - TS * 0.18, cy - TS * 0.12, TS * 0.36, TS * 0.3);
+    const glow = 0.55 + 0.3 * Math.sin(time * 2 + n * 7);
+    ctx.fillStyle = "rgba(120,255,170," + glow + ")";
+    ctx.fillRect(cx - TS * 0.13, cy - TS * 0.08, TS * 0.26, TS * 0.22);
+    ctx.fillStyle = "rgba(0,40,20,.8)";
+    for (let l = 0; l < 3; l++) ctx.fillRect(cx - TS * 0.1, cy - TS * 0.04 + l * 4, TS * (0.08 + n * 0.12), 1.5);
+  }
+
+  function sideTodo(W, x, y, px, py, n) {
+    const d = W.dyn[WORLD.keyOf(W.layer, x, y)];
+    ctx.strokeStyle = "rgba(255,180,60,.85)"; ctx.lineWidth = 2;
+    ctx.strokeRect(px + 2, py + TS * 0.28, TS - 4, TS * 0.5);
+    if (d && d.todoT != null) {
+      ctx.fillStyle = "rgba(255,70,50,.9)";
+      ctx.fillRect(px + 3, py + TS * 0.78, (TS - 6) * (1 - d.todoT / (2.5 * WORLD.STEP_HZ)), 3);
+    }
+  }
+
+  function sideCrumble(px, py) {
+    ctx.strokeStyle = "rgba(220,220,220,.55)"; ctx.lineWidth = 1.4;
+    const py2 = py + TS * 0.3;
+    ctx.beginPath();
+    ctx.moveTo(px + 4, py2); ctx.lineTo(px + TS * 0.45, py2 + TS * 0.2);
+    ctx.lineTo(px + TS - 5, py2 + TS * 0.06);
+    ctx.moveTo(px + TS * 0.4, py2 - 2); ctx.lineTo(px + TS * 0.47, py2 + TS * 0.28);
+    ctx.lineTo(px + TS * 0.34, py2 + TS * 0.42);
+    ctx.stroke();
+  }
+
+  /** 横版地块总入口。ch = 「玩家看到的地块字符」（假墙 / 假地板 / TODO 未探明时都是伪装） */
+  function paintTileSide(W, x, y, ch) {
+    const px = x * TS, py = y * TS;
+    const n = U.hash2(x, y, W.seed);
+    switch (ch) {
+      case "#": case "w": {
+        if (ch === "w") {
+          /* 移动代码块的轨道：不是墙，实体在 world.movers 里 */
+          sideStrip(px, py, n);
+          ctx.fillStyle = "rgba(255,212,121,.5)";
+          ctx.fillRect(px, py + TS * 0.42, TS, 2);
+          ctx.fillStyle = "rgba(255,212,121,.18)";
+          for (let k = 0; k < 3; k++) ctx.fillRect(px + TS * (0.15 + k * 0.3), py + TS * 0.36, 4, 1);
+          break;
+        }
+        sideRock(W, x, y, px, py, n);
+        break;
+      }
+      case "\"": sideRock(W, x, y, px, py, n); break;
+      case ".": {
+        sideStrip(px, py, n);
+        if (n > 0.8) {
+          ctx.fillStyle = "rgba(120,160,120,.16)";
+          ctx.font = Math.floor(TS * 0.22) + "px monospace";
+          ctx.textAlign = "left"; ctx.textBaseline = "top";
+          ctx.fillText("//", px + TS * 0.3, py + TS * 0.2);
+        }
+        break;
+      }
+      case "_": break;
+      case "~": case "&": sideChasm(W, x, y, px, py, n); break;
+      case "+": sideOneway(W, x, y, px, py); break;
+      case "l": sideStrip(px, py, n); sideLamp(px, py, n); break;
+      case "@": {
+        sideStrip(px, py, n, "rgba(124,243,176,.55)");
+        ctx.fillStyle = "rgba(124,243,176,.35)";
+        ctx.font = "bold " + Math.floor(TS * 0.24) + "px monospace";
+        ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+        ctx.fillText(">_", px + TS / 2, py + TS - 6);
+        break;
+      }
+      case "o": {
+        sideStrip(px, py, n, "rgba(124,243,176,.5)");
+        ctx.strokeStyle = "rgba(124,243,176,.55)"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(px + TS / 2, py + TS - 8, TS * 0.16, 0, Math.PI * 2); ctx.stroke();
+        break;
+      }
+      case "P": case "!": sideStrip(px, py, n); break;
+      case "x": {
+        sideStrip(px, py, n);
+        ctx.fillStyle = "rgba(159,216,255,.75)";
+        for (let i2 = 0; i2 < 4; i2++) {
+          const gx = px + TS * U.hash2(x + i2, y, 7), gy = py + TS - 10 + TS * 0.18 * U.hash2(x, y + i2, 11);
+          ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + 4, gy + 2); ctx.lineTo(gx + 1, gy + 5); ctx.closePath(); ctx.fill();
+        }
+        break;
+      }
+      case "t": sideStrip(px, py, n); sideTodo(W, x, y, px, py, n); break;
+      case "s": sideStrip(px, py, n); sideCrumble(px, py); break;
+      case "d": {
+        sideStrip(px, py, n);
+        const no = W.deps.findIndex(s => s.x === x && s.y === y) + 1;
+        const done = W.dyn[WORLD.keyOf(W.layer, x, y)] && W.dyn[WORLD.keyOf(W.layer, x, y)].depHit;
+        ctx.strokeStyle = done ? "rgba(120,255,160,.9)" : "rgba(140,190,255,.8)";
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(px + TS / 2, py + TS * 0.62, TS * 0.2, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = done ? "#8effb6" : "#9cc8ff";
+        ctx.font = "bold " + Math.floor(TS * 0.24) + "px monospace";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("" + no, px + TS / 2, py + TS * 0.62);
+        break;
+      }
+      case "b": {
+        sideStrip(px, py, n);
+        let dir = "e";
+        for (const s of W.belts) if (s.x === x && s.y === y) dir = s.dir;
+        const a = { e: 0, s: Math.PI / 2, w: Math.PI, n: -Math.PI / 2 }[dir];
+        ctx.save(); ctx.translate(px + TS / 2, py + TS * 0.55); ctx.rotate(a);
+        ctx.fillStyle = "rgba(255,210,90,.7)";
+        ctx.beginPath(); ctx.moveTo(-TS * 0.18, -TS * 0.12); ctx.lineTo(TS * 0.16, 0); ctx.lineTo(-TS * 0.18, TS * 0.12); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        break;
+      }
+      case "j": {
+        sideStrip(px, py, n);
+        ctx.strokeStyle = "rgba(120,255,220,.8)"; ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let k = 0; k < 3; k++) { ctx.moveTo(px + TS * 0.3, py + TS * (0.72 - k * 0.08)); ctx.lineTo(px + TS * 0.7, py + TS * (0.7 - k * 0.08)); }
+        ctx.stroke();
+        ctx.fillStyle = "rgba(120,255,220,.8)";
+        ctx.fillRect(px + TS * 0.26, py + TS * 0.5, TS * 0.48, 3);
+        break;
+      }
+      case "m": {
+        sideStrip(px, py, n);
+        const g = ctx.createRadialGradient(px + TS / 2, py + TS * 0.82, 1, px + TS / 2, py + TS * 0.82, TS * 0.4);
+        g.addColorStop(0, "rgba(190,110,255,.55)"); g.addColorStop(1, "rgba(120,40,180,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.ellipse(px + TS / 2, py + TS * 0.82, TS * 0.4, TS * 0.12, 0, 0, Math.PI * 2); ctx.fill();
+        break;
+      }
+      case "g": case "C": {
+        sideStrip(px, py, n, ch === "C" ? "rgba(255,90,70,.7)" : "rgba(160,200,255,.6)");
+        break;
+      }
+      case "|": {
+        ctx.fillStyle = "#1a160c"; ctx.fillRect(px, py, TS, TS);
+        ctx.strokeStyle = "#c9a227"; ctx.lineWidth = 2;
+        ctx.strokeRect(px + 3, py + 3, TS - 6, TS - 6);
+        ctx.fillStyle = "rgba(201,162,39,.35)";
+        for (let k = 1; k < 4; k++) ctx.fillRect(px + 4, py + TS * (k / 4), TS - 8, 1.5);
+        ctx.fillStyle = "#e8c95a";
+        ctx.font = "bold " + Math.floor(TS * 0.34) + "px monospace";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("T", px + TS / 2, py + TS / 2);
+        break;
+      }
+      default: sideStrip(px, py, n);
+    }
+  }
+
   function floor(W, x, px, py, n) {
     const g = 22 + Math.floor(n * 8);
     ctx.fillStyle = "rgb(" + (g + 4) + "," + (g + 2) + "," + g + ")";
@@ -430,31 +737,46 @@ window.RENDER = (() => {
     }
   }
 
-  function trickTile(W, x, y, raw) {
+  function trickTile(W, x, y, raw, side) {
     const px = x * TS, py = y * TS;
     ctx.strokeStyle = "rgba(255,80,80,.9)"; ctx.lineWidth = 2;
     ctx.setLineDash([4, 3]);
     ctx.strokeRect(px + 2, py + 2, TS - 4, TS - 4);
     ctx.setLineDash([]);
-    ctx.fillStyle = "rgba(255,120,120,.95)"; ctx.font = "bold " + Math.floor(TS * 0.32) + "px monospace";
+    ctx.fillStyle = "rgba(255,120,120,.95)"; ctx.font = "bold " + Math.floor(TS * 0.3) + "px monospace";
     ctx.textAlign = "center"; ctx.textBaseline = "top";
-    ctx.fillText(raw === "&" ? "空" : raw === "#" ? "墙" : raw, px + TS / 2, py + 2);
+    const label = { "&": "空", "\"": "通", "t": "TODO", "s": "脆", "d": "序", "b": "带", "j": "跳", "m": "漏", "!": "假 PR", "g": "桩", "C": "CI" }[raw] || raw;
+    ctx.fillText(label, px + TS / 2, side ? py + TS * 0.06 : py + 2);
   }
 
   function commitMark(W, x, y, b) {
     const px = x * TS, py = y * TS;
     const beacon = b < 1;
+    const side = W.mode === "side";
+    const cx = px + TS / 2;
+    const cy = side ? py + TS - Math.max(5, TS * 0.1) : py + TS / 2;
+    /* 横版：从脚下岩层升起来的一束光，和平面模式的圆点标记区分开 */
+    if (side) {
+      ctx.globalAlpha = beacon ? 0.12 + 0.05 * Math.sin(time * 3) : 0.22 + 0.06 * Math.sin(time * 3);
+      const grd = ctx.createLinearGradient(0, cy - TS * 6, 0, cy);
+      grd.addColorStop(0, "rgba(124,243,176,0)");
+      grd.addColorStop(1, beacon ? "rgba(80,120,100,.55)" : "rgba(124,243,176,.6)");
+      ctx.fillStyle = grd;
+      ctx.fillRect(cx - TS * 0.38, cy - TS * 6, TS * 0.76, TS * 6);
+    }
     ctx.globalAlpha = beacon ? 0.5 + 0.15 * Math.sin(time * 3) : 1;
     ctx.strokeStyle = beacon ? "#4a6b5a" : "#7cf3b0";
     ctx.fillStyle = beacon ? "#3d5a4c" : "#7cf3b0";
     ctx.lineWidth = Math.max(2, TS * 0.06);
-    ctx.beginPath(); ctx.arc(px + TS / 2, py + TS / 2, TS * 0.15, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(px + TS * 0.1, py + TS / 2); ctx.lineTo(px + TS * 0.32, py + TS / 2);
-    ctx.moveTo(px + TS * 0.68, py + TS / 2); ctx.lineTo(px + TS * 0.9, py + TS / 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, TS * 0.15, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - TS * 0.4, cy); ctx.lineTo(cx - TS * 0.18, cy);
+    ctx.moveTo(cx + TS * 0.18, cy); ctx.lineTo(cx + TS * 0.4, cy);
+    ctx.stroke();
     if (!beacon) {
       ctx.font = "bold " + Math.floor(TS * 0.26) + "px monospace";
       ctx.textAlign = "center"; ctx.textBaseline = "top";
-      ctx.fillText("commit", px + TS / 2, py + TS * 0.66);
+      ctx.fillText("commit", cx, side ? cy - TS * 0.55 : py + TS * 0.66);
     }
     ctx.globalAlpha = 1;
   }
@@ -463,21 +785,49 @@ window.RENDER = (() => {
     const px = x * TS, py = y * TS;
     const isFake = WORLD.tile(W, x, y) === "!" && W.reveal[WORLD.idx(W, W.layer, x, y)] > 0;
     const open = W.prReady && !isFake;
-    ctx.save();
-    ctx.translate(px + TS * 0.12, py + TS * 0.12);
-    const s = TS * 0.76 / 24;
-    ctx.scale(s, s);
-    ctx.globalAlpha = b >= 1 ? 1 : 0.55;
-    if (open) {
-      const pulse = 0.6 + 0.4 * Math.sin(time * 4);
-      ctx.shadowColor = "rgba(90,220,140,.9)"; ctx.shadowBlur = 14 * pulse;
-      ctx.fillStyle = "#63e08f";
+    const side = W.mode === "side";
+    const cx = px + TS / 2, base = py + TS;
+    if (side) {
+      /* 横版：一道立在地上的门框，底边贴着岩层 */
+      ctx.save();
+      ctx.globalAlpha = b >= 1 ? 1 : 0.55;
+      ctx.strokeStyle = open ? "#63e08f" : (b >= 1 ? "#5a6673" : "#2b333c");
+      ctx.fillStyle = open ? "rgba(99,224,143,.12)" : "rgba(90,102,115,.10)";
+      ctx.lineWidth = Math.max(3, TS * 0.08);
+      ctx.fillRect(px + TS * 0.12, py + TS * 0.18, TS * 0.76, TS * 0.82);
+      ctx.beginPath();
+      ctx.moveTo(px + TS * 0.12, base); ctx.lineTo(px + TS * 0.12, py + TS * 0.16);
+      ctx.lineTo(px + TS * 0.88, py + TS * 0.16); ctx.lineTo(px + TS * 0.88, base);
+      ctx.stroke();
+      ctx.restore();
+      const s = TS * 0.46 / 24;
+      ctx.save();
+      ctx.translate(cx - TS * 0.23, py + TS * 0.4);
+      ctx.scale(s, s);
+      ctx.globalAlpha = b >= 1 ? 1 : 0.55;
+      if (open) {
+        const pulse = 0.6 + 0.4 * Math.sin(time * 4);
+        ctx.shadowColor = "rgba(90,220,140,.9)"; ctx.shadowBlur = 14 * pulse;
+        ctx.fillStyle = "#63e08f";
+      } else ctx.fillStyle = b >= 1 ? "#5a6673" : "#2b333c";
+      for (const p of TILES.icon("pr")) ctx.fill(p);
+      ctx.restore();
     } else {
-      ctx.fillStyle = b >= 1 ? "#5a6673" : "#2b333c";
+      ctx.save();
+      ctx.translate(px + TS * 0.12, py + TS * 0.12);
+      const s = TS * 0.76 / 24;
+      ctx.scale(s, s);
+      ctx.globalAlpha = b >= 1 ? 1 : 0.55;
+      if (open) {
+        const pulse = 0.6 + 0.4 * Math.sin(time * 4);
+        ctx.shadowColor = "rgba(90,220,140,.9)"; ctx.shadowBlur = 14 * pulse;
+        ctx.fillStyle = "#63e08f";
+      } else {
+        ctx.fillStyle = b >= 1 ? "#5a6673" : "#2b333c";
+      }
+      for (const p of TILES.icon("pr")) ctx.fill(p);
+      ctx.restore();
     }
-    const paths = TILES.icon("pr");
-    for (const p of paths) ctx.fill(p);
-    ctx.restore();
     if (open) {
       ctx.globalAlpha = 0.18 + 0.1 * Math.sin(time * 3);
       const grd = ctx.createLinearGradient(px, py - TS * 6, px, py + TS);
@@ -491,7 +841,7 @@ window.RENDER = (() => {
       ctx.font = "bold " + Math.floor(TS * 0.24) + "px monospace";
       ctx.textAlign = "center"; ctx.textBaseline = "top";
       ctx.fillStyle = open ? "#63e08f" : "#5a6673";
-      ctx.fillText(open ? "PR" : "PR?", px + TS / 2, py + TS * 0.72);
+      ctx.fillText(open ? "PR" : "PR?", cx, side ? py + TS * 0.02 : py + TS * 0.72);
       ctx.globalAlpha = 1;
     }
   }
@@ -524,8 +874,19 @@ window.RENDER = (() => {
                   breeder: "#3f8f6a", egg: "#cfd6dd", jumper: "#3fa0b0", heisen: "#c06ad0",
                   crawler: "#7a8f3f", timer: "#d9a13a", boss: "#5d3a2a" }[b.kind] || "#9c7b3f";
     const wig = Math.sin(time * 12 + b.id) * 0.12;
+    const hang = b.kind === "crawler" && b.attached;
     ctx.translate(px, py);
-    ctx.rotate((b.dx || 0) < 0 ? Math.PI : 0);
+    if (hang) {
+      /* 爬墙虫：从上一格的天花板吊下来，身体倒挂、轻轻晃 */
+      ctx.strokeStyle = "rgba(200,230,210,.42)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -TS * 0.55);
+      ctx.lineTo(0, -size * 0.4);
+      ctx.stroke();
+      ctx.rotate(Math.PI + Math.sin(time * 2 + b.id) * 0.06);
+    }
+    if ((b.dx || 0) < 0) ctx.scale(-1, 1);
     if (b.kind === "egg") {
       ctx.fillStyle = col;
       ctx.beginPath(); ctx.ellipse(0, 0, size * 0.7, size, 0, 0, Math.PI * 2); ctx.fill();
@@ -804,8 +1165,8 @@ window.RENDER = (() => {
     if (fogCv.width !== gw || fogCv.height !== gh) { fogCv.width = gw; fogCv.height = gh; }
     return fogCtx;
   }
-  function drawFog(W) {
-    if (!W.cfg.r || W.cfg.r <= 0) return;          // 教学关全图常亮
+  function drawFog(W, ox, oy) {
+    if (!W.cfg.r || W.cfg.r <= 0) return;          // 全图常亮（fog.r=0）
     const S = W.lightS || 2;
     const gw = W.w * S, gh = W.h * S;
     const f = fogLayer(gw, gh);
@@ -822,8 +1183,75 @@ window.RENDER = (() => {
     }
     ctx.save();
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(fogCv, 0, 0, gw, gh, -cam.x, -cam.y, W.w * TS, W.h * TS);
+    ctx.drawImage(fogCv, 0, 0, gw, gh, ox, oy, W.w * TS, W.h * TS);
     ctx.restore();
+  }
+
+  /** 飞行中的 console.log + 落点爆点 + 最近一次探路的 5×5 边界。
+   *  画在黑暗之后：探针自己就是光源，它的光已经写进 lightMap，这层负责让它本身看得见。 */
+  function drawProbes(W) {
+    const probes = W.probes || [];
+    for (const q of probes) {
+      const px = q.x * TS, py = q.y * TS;
+      ctx.strokeStyle = "rgba(124,243,176,.26)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(q.ox * TS, q.oy * TS);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const halo = ctx.createRadialGradient(px, py, 1, px, py, TS * 0.9);
+      halo.addColorStop(0, "rgba(124,243,176,.32)");
+      halo.addColorStop(1, "rgba(124,243,176,0)");
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(px, py, TS * 0.9, 0, Math.PI * 2); ctx.fill();
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(Math.atan2(q.dy, q.dx));
+      ctx.fillStyle = "rgba(6,16,11,.92)";
+      ctx.fillRect(-TS * 0.3, -TS * 0.12, TS * 0.6, TS * 0.24);
+      ctx.strokeStyle = "rgba(124,243,176,.8)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(-TS * 0.3, -TS * 0.12, TS * 0.6, TS * 0.24);
+      ctx.fillStyle = "#b8ffd8";
+      ctx.font = "bold " + Math.max(9, Math.floor(TS * 0.17)) + "px monospace";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("log", 0, 1);
+      ctx.restore();
+    }
+    /* 落地爆点：向外扩的绿色细环 */
+    for (const f of W.flashes) {
+      const max = f.max || Math.round(0.4 * WORLD.STEP_HZ);
+      const k = Math.max(0, Math.min(1, f.ticks / max));
+      const rr = f.r * TS * (1.25 - k * 0.35);
+      ctx.globalAlpha = k * 0.55;
+      ctx.strokeStyle = "#7cf3b0";
+      ctx.lineWidth = Math.max(1.5, TS * 0.04);
+      ctx.beginPath(); ctx.arc(f.x * TS, f.y * TS, rr, 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    /* 5×5 探路范围：落地后两秒半的虚线框，把「一次只管 5×5」画给玩家看 */
+    if (W.lastProbe) {
+      const age = W.tick - W.lastProbe.tick;
+      const dur = Math.round(2.5 * WORLD.STEP_HZ);
+      if (age >= 0 && age < dur) {
+        const k = 1 - age / dur;
+        const size = 5 * TS;
+        const x0 = (W.lastProbe.x - 2.5) * TS, y0 = (W.lastProbe.y - 2.5) * TS;
+        ctx.globalAlpha = k * 0.6;
+        ctx.strokeStyle = "#7cf3b0";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 5]);
+        ctx.strokeRect(x0, y0, size, size);
+        ctx.setLineDash([]);
+        ctx.fillStyle = "rgba(124,243,176,.85)";
+        ctx.font = "bold " + Math.max(10, Math.floor(TS * 0.2)) + "px monospace";
+        ctx.textAlign = "left"; ctx.textBaseline = "bottom";
+        ctx.fillText("5×5", x0 + 4, y0 - 4);
+        ctx.globalAlpha = 1;
+      }
+    }
   }
 
   /** commit 点 / PR 门穿黑暗可见；假 PR 只在有光照的地方露头 */

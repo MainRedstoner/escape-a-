@@ -114,6 +114,8 @@ window.BUGFIX = (() => {
       UI.objective(W);
       UI.log(W);
     }
+    /* 对话框按 rAF 走（逐字），不进 world tick；非游玩状态直接收起来 */
+    UI.dialog(state === "play" && W ? W : null, dt);
     if (W) {
       if (perfOn) {
         const t0 = performance.now();
@@ -135,6 +137,12 @@ window.BUGFIX = (() => {
   function handleLogical(name) {
     if (name === "box") { RENDER.debugBox(); return; }   // 调试：判定箱显隐，任何界面都能切
     if (state === "play") {
+      /* 对话框开着时，空格先把字打完 / 翻下一句；最后一句之后才轮到 wait 教学推进。
+         移动键不在这里消费 —— 边读边走是允许的。 */
+      if (name === "commit" && UI.dialogOpen()) {
+        if (!UI.dialogSkip()) WORLD.talkNext(W);
+        return;
+      }
       const tut = WORLD.tutNow(W);
       if (tut && tut.wait && name === "commit") { WORLD.tutAck(W); return; }   // 教学卡住的这一步优先于落 commit
       if (name === "fix" || name === "test" || name === "log" ||
@@ -183,6 +191,19 @@ window.BUGFIX = (() => {
     return out;
   }
 
+  /** 关卡数据改版断路器：level.rev 变了，旧 commit 快照和旧教学进度全部作废。
+   *  不做这一步的话，重做第 1 关地图后，老玩家会从旧快照里恢复出一张已经不存在的图。 */
+  function syncLevelRev(lv) {
+    const st = GSAVE.levelState(lv.id);
+    const rev = lv.rev || 1;
+    if ((st.rev || 1) === rev) return false;
+    st.rev = rev;
+    st.commits = [];
+    st.tut = null;
+    GSAVE.save();
+    return true;
+  }
+
   const ctl = {
     firstLevel() { openBrief(0); },
     openTitle() {
@@ -205,6 +226,7 @@ window.BUGFIX = (() => {
     },
     enterLevel() {
       const lv = LEVELS[li];
+      syncLevelRev(lv);
       const saved = GSAVE.commits(lv.id);
       W = WORLD.create(li);
       /* 教学进度一推进就写进存档 —— 快照不带它（回档不退），但关掉浏览器不能丢 */
@@ -244,6 +266,8 @@ window.BUGFIX = (() => {
       if (tut) {
         W.tutStep = Math.min(tut.step | 0, W.tut.length);
         W.tutFlags = Object.assign({}, tut.flags || {});
+        /* 台词进度不存盘：续关恢复后把当前这句从头放一遍 */
+        W.talkStep = -1; W.talkLine = 0;
       }
       state = "play";
       UI.show(null);
@@ -264,6 +288,12 @@ window.BUGFIX = (() => {
     revertLatest() {
       if (!W) return;
       doRevert(W.commitLog.length - 1);
+    },
+    /** 对话框点击入口：先补完正在打的字，再翻下一句 */
+    talkNext() {
+      if (!W || state !== "play") return;
+      if (UI.dialogSkip()) return;
+      WORLD.talkNext(W);
     },
     openMenu() { if (state !== "play") return; prevState = state; state = "menu"; UI.show("m-menu"); },
     openRevert() { if (state !== "play") return; prevState = state; state = "revert"; UI.commitRows(document.getElementById("gf-revert-commits"), W, i => doRevert(i)); UI.show("m-revert"); },
@@ -292,6 +322,7 @@ window.BUGFIX = (() => {
     if (li > p.unlocked) li = 0;
     const lv = LEVELS[li];
     state = "brief";
+    syncLevelRev(lv);                 // 改过版的关卡不再恢复旧快照
     UI.brief(lv, freshKinds(lv));
     const saved = GSAVE.commits(lv.id);
     UI.briefLabel(saved.length ? "继续（Enter）· 已有 " + saved.length + " 个 commit" : "进入（Enter）");
