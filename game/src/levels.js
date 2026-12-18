@@ -19,7 +19,10 @@
  *     · when:"tick" 的 at 是**秒数**；动作自己也要坐标时一律写进 acts:[{act:…, at:[x,y]}]，
  *       同一行写两个 at: 会让后者覆盖前者，触发时间就丢了（校验器会抓）
  *     · persist:true 的事件回档后不会重新武装 —— 教学里那口必死的伏笔只吃一次
- *   tut[]             教学目标序列（第 1 关不可跳过，后面的关卡只提新机制）
+ *   tut[]             教学目标序列（第 1 关不可跳过，后面的关卡只提新机制；只管玩法，不带台词）
+ *   dialogs[]         位置触发的对话：{seg, when:"start"|at:[x,y], say:[{who,text}]}
+ *     走到触发点从头播、模态挡操作；读完整段记进 dialogDone 并随 commit 快照保存，
+ *     回档后 commit 之后才读过的段回到触发点从第一句重播。seg 别用 id（校验器会当关卡）
  *   mutate[]          回档熵增时从这些地方长虫
  *
  * tools/validate_game.py 会读这份文件校验行宽、图例、可达性与「祖传虫数 ≤ 测试配额」。
@@ -37,13 +40,13 @@ window.GAME_LEVELS = [
    *   3. 在 -o- 上落 commit
    *   4. 再用 console.log 探 5×5，照出藏起来的陷阱
    *
-   * rev=5 暗室中央立起一道隐藏假地板「巨坑」（col 35 的 & 竖三格，上下沿是 TODO / 脆板），
-   * 台词换版、对话框改模态、眩晕虫仍致死。rev=4 的快照里暗室中央还是普通地板，
-   * 恢复会把巨坑抹掉。game.js 看到 rev 和存档里的不一致，会把这个 id 的旧 commit 与
-   * 旧教学进度一起丢掉（更早的横版 / 一格走廊 / 24×14 旧地图同理，都不再恢复）。
+   * rev=6 对话改成按位置触发的 dialogs[]（开局 / 牌子右 5 / 右 9 / commit / 暗室左 2 / PR 左 1），
+   * 读取进度 dialogDone 进 commit 快照：回档后未保存的对话回到触发点从第一句重播。
+   * rev=5 的快照没有 dialogDone 字段、触发点也不同，恢复会错位。game.js 看到 rev 和存档里
+   * 的不一致，会把这个 id 的旧 commit 与旧教学进度一起丢掉（更早各版同理，都不再恢复）。
    * ============================================================ */
   {
-    id: "l1", rev: 5, name: "第 1 关 · onboarding", mode: "top", w: 64, h: 20,
+    id: "l1", rev: 6, name: "第 1 关 · onboarding", mode: "top", w: 64, h: 20,
     brief: "接手第一天。仓库里没有 README、没有 CI、没有测试，只有一条又黑又窄的走廊和一间 5×5 暗室。\n丢一条 console.log 照明，把拦路的虫修干净，在 -o- 上落 commit，再把暗室里的陷阱照出来。\n俯视：A / D 左右走，没有重力，走廊只有一格宽 —— 跟着对话框一步步来。",
     fog: { r: 3.2, mem: 20 },
     tools: { test: 1 },
@@ -78,47 +81,50 @@ window.GAME_LEVELS = [
     ],
     events: [],
     mutate: [],
-    tut: [
-      { when: "start", wait: true, text: "听他们说完，然后沿走廊往前走。",
-        say: [
+    /* 对话按位置触发（与玩法目标 tut 解耦）：牌子=旧屏幕 l@5，commit o@24，
+     * 5×5 暗室 cols33–37，PR P@52。读完整段记进 dialogDone 并随 commit 保存；
+     * 回档后 commit 之后才读过的段落回到触发点从第一句重播。 */
+    dialogs: [
+      { seg: "d1", when: "start", say: [
           { who: "deepseek", text: "这里就是屎山了？" },
           { who: "claude", text: "应该吧。" },
           { who: "deepseek", text: "好黑啊……" },
           { who: "deepseek", text: "还好有个“探针”，按 J 就能扔出了！" }
         ] },
-      { when: "move", n: 4, text: "按 A / D 往前走。俯视没有重力，走廊只有一格宽，一直向右就行。" },
-      { when: "zone", at: [8, 10], r: 1, wait: true, text: "按 J 丢一条 console.log。",
-        say: [
+      { seg: "d2", at: [10, 10], say: [
           { who: "deepseek", text: "甲虫爬来爬去的感觉好危险呀！" },
           { who: "claude", text: "按 J 把探针扔出去可以让它停下来哦。" },
           { who: "claude", text: "但是就算它不动了也是很危险的，别松懈！" },
           { who: "claude", text: "所以尽快按 H 把甲虫解决掉吧。" }
         ] },
-      { when: "log", n: 1, text: "按 J 丢一条 console.log：恒速直飞最远 6 格（满程 0.2 秒），照亮一路；范围内的甲虫暂停活动 6 秒（只是不爬，撞上照样死）。" },
-      { when: "kill", n: 1, text: "靠近但别贴上那只游荡甲虫，按 H 修掉。" },
-      { when: "test", text: "对祖传虫按 K 盖测试（别直接按 H）。",
-        say: [
+      { seg: "d3", at: [14, 10], say: [
           { who: "deepseek", text: "我怎么感觉这甲虫这么有……年代感？" },
           { who: "claude", text: "此虫年龄恐怕在你我之上，先按 K 搭好测试环境再想办法应对吧。" }
         ] },
-      { when: "kill", n: 2, text: "按 H 删掉盖过测试的祖传虫。" },
-      { when: "nearCommit", text: "看到地板上那个 -o- 了吗？踩上去按空格，落一个 commit。",
-        say: [
+      { seg: "d4", at: [24, 10], say: [
           { who: "claude", text: "走了这么远，要不先停下来按 SPACE 提交一下？" }
         ] },
-      { when: "commit", n: 1, text: "站在 -o- 上按 空格 落 commit。" },
-      { when: "zone", at: [29, 10], r: 2, wait: true, text: "听他们说完，再决定怎么过前面那段。",
-        say: [
+      { seg: "d5", at: [31, 10], say: [
           { who: "claude", text: "等等，前面有巨坑。" },
           { who: "deepseek", text: "欸？有吗？" },
           { who: "deepseek", text: "算了，还是先按 J 探查一下吧。" }
         ] },
-      { when: "scout", text: "按 J 用 console.log 探路：在 5×5 区域里照出至少一处隐藏陷阱。" },
-      { when: "zone", at: [48, 10], r: 2, wait: true, text: "走到右边的 PR 门，踩上去过关。",
-        say: [
+      { seg: "d6", at: [51, 10], say: [
           { who: "deepseek", text: "看来我们已经走到头了。" },
           { who: "deepseek", text: "现在走进PR门把改动都合并吧！" }
         ] }
+    ],
+    tut: [
+      { when: "start", text: "听他们说完，然后沿走廊往前走。" },
+      { when: "move", n: 4, text: "按 A / D 往前走。俯视没有重力，走廊只有一格宽，一直向右就行。" },
+      { when: "log", n: 1, text: "按 J 丢一条 console.log：恒速直飞最远 6 格（满程 0.2 秒），照亮一路；范围内的甲虫暂停活动 6 秒（只是不爬，撞上照样死）。" },
+      { when: "kill", n: 1, text: "靠近但别贴上那只游荡甲虫，按 H 修掉。" },
+      { when: "test", text: "对祖传虫按 K 盖测试（别直接按 H）。" },
+      { when: "kill", n: 2, text: "按 H 删掉盖过测试的祖传虫。" },
+      { when: "nearCommit", text: "看到地板上那个 -o- 了吗？踩上去按空格，落一个 commit。" },
+      { when: "commit", n: 1, text: "站在 -o- 上按 空格 落 commit。" },
+      { when: "scout", text: "按 J 用 console.log 探路：在 5×5 区域里照出至少一处隐藏陷阱。" },
+      { when: "pr", text: "清完虫，踩右边亮着的 PR 门过关。" }
     ]
   },
 

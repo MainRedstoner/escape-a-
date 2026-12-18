@@ -291,6 +291,7 @@ window.WORLD = (() => {
       tick: 0, seed: opts.seed || (1234 + li * 77), rng: U.rngNew(opts.seed || (1234 + li * 77)),
       fired: {}, notes: [], toasts: [], flags: {}, tutFlags: {}, tutStep: 0,
       tutArm: 0, talkStep: 0, talkLine: 0,
+      dialogs: lv.dialogs || [], dialogDone: {}, curDialog: -1,
       cfg: { r: lv.fog ? lv.fog.r : 4, mem: lv.fog && lv.fog.mem != null ? lv.fog.mem : 60 },
       prReady: false, gravity: 1, jump: lv.jump || 2,
       pDeadly: lv.pDeadly !== false, maxBugs: lv.maxBugs || 40,
@@ -694,7 +695,7 @@ window.WORLD = (() => {
   /* commitLog 里每个 entry 自己带 snap；trail 在 60Hz 下会涨到几万点。
    * 这两样都不进快照，否则快照会自我嵌套、把 localStorage 撑爆。 */
   const SNAP_SKIP = { api: 1, lampCov: 1, toasts: 1, tutStep: 1, tutFlags: 1, tutArm: 1,
-                      talkStep: 1, talkLine: 1,
+                      talkStep: 1, talkLine: 1, curDialog: 1,
                       commitLog: 1, trail: 1, sv: 1,
                       onCommit: 1, onDeath: 1, onWin: 1, onToast: 1, onTut: 1 };
   function snap(W) {
@@ -813,10 +814,12 @@ window.WORLD = (() => {
                    onTut: W.onTut };
     for (const k in obj) W[k] = obj[k];
     for (const k in keep) if (keep[k] !== undefined) W[k] = keep[k];
-    /* 旧快照没有探针字段；台词进度不在快照里（续关从头放；回档视为已读，见 revert） */
+    /* 旧快照没有探针 / 对话字段。dialogDone 随快照恢复：commit 之后才读过的对话
+     * 属于「未保存」，回档后回到触发点会从头重播；正在播的那句不恢复（curDialog 归 -1）。 */
     W.probes = W.probes || [];
     W.lastProbe = W.lastProbe || null;
-    W.talkStep = -1; W.talkLine = 0; W.tutArm = 0;
+    W.dialogDone = W.dialogDone || {};
+    W.curDialog = -1; W.talkLine = 0; W.tutArm = 0;
     syncCell(W.player);
     W.trail = [];
     for (const g of W.ghosts) g.i = 0;
@@ -863,11 +866,6 @@ window.WORLD = (() => {
     restore(W, c.snap);
     W.commitLog = keep.commitLog;
     for (const k in keep) if (k !== "commitLog") W[k] = keep[k];
-    /* 回档不带回对话：当前步台词视为已读、对话框收起，不重播也不模态挡操作。
-     * 教学进度（tutStep）本身不退回，但「读到第几句」不属于要恢复的世界状态。 */
-    const cur = W.tut[W.tutStep];
-    W.talkStep = W.tutStep;
-    W.talkLine = cur && cur.say ? cur.say.length : 0;
     W.reverted++; W.entropy++;
     sfx("revert");
     toast(W, "回档到 " + c.hash + "（本关第 " + W.reverted + " 次）", "warn");
@@ -1487,6 +1485,7 @@ window.WORLD = (() => {
     updateLight(W);
     W.tick++;
     fire(W, "tick");
+    runDialogs(W);
     runTut(W);
   }
 
@@ -1611,13 +1610,12 @@ window.WORLD = (() => {
   }
 
   /* ================= 教学 / 对话 =================
-   * 教学进度存在 tutFlags / tutStep 里，且不进快照：
-   * 回档会把世界还原到 commit 那一刻，但不该把「你已经学会的东西」也退回。
-   *
-   * 每一步可以带 say:[{who,text}]，UI 会把它显示成带头像的对话框：
-   *   · wait:true 的步骤：玩家看完最后一句再按空格 → 推进到下一步；
-   *   · 其余步骤：对话只是旁白，玩家可以边读边操作，条件满足就自动推进。
-   * 台词进度（talkLine/talkStep）也不进快照：续关从头放；回档视为已读、不重播（revert 里置满）。 */
+   * 教学目标（tut）与对话（dialogs）解耦：
+   *   · tut 只管玩法进度（修虫 / 盖测试 / commit / 探路…），存在 tutFlags / tutStep，
+   *     不进快照 —— 回档不该把「你已经学会的东西」也退回。
+   *   · dialogs 管台词播放：按位置触发（开局 / 走到某格），模态挡操作；
+   *     读完整段记进 dialogDone，**进 commit 快照**。回档后 commit 之后才读过的
+   *     对话属于「未保存」，回到触发点从第一句重播（回到开局就从开场第一句播起）。 */
   function flag(W, name) {
     const f = W.tutFlags;
     f["ev_" + name] = W.tick;
@@ -1653,10 +1651,9 @@ window.WORLD = (() => {
   }
   /** 教学推进时把进度交给宿主存档（续关不重来） */
   function syncTut(W) { if (W.onTut) W.onTut(W.tutStep, W.tutFlags); }
-  /** 进入某一步：重置台词进度，记下这一步是第几 tick 开始的（scout 判定要用）。 */
+  /** 进入某一步：记下这一步是第几 tick 开始的（scout / log 判定要用）。
+   *  台词进度归对话系统管，这里不碰 talkLine，免得教学自动推进打断正在播的对白。 */
   function enterTutStep(W) {
-    W.talkStep = W.tutStep;
-    W.talkLine = 0;
     W.tutArm = W.tick;
   }
   function advanceTut(W) {
@@ -1685,32 +1682,50 @@ window.WORLD = (() => {
   }
   function tutNow(W) { return W.tutStep < W.tut.length ? W.tut[W.tutStep] : null; }
 
+  /* ---------------- 位置触发的对话 ----------------
+   * 对话与教学目标（tut）解耦：每段对话由 levels.js 的 dialogs[] 声明触发点
+   * （when:"start" 开局，或 at:[x,y] 走到该格），走到就从头播、模态挡操作。
+   * 读完整段记进 dialogDone —— 它**进 commit 快照**：回档到某个 commit 后，
+   * 该 commit 之后才读过的对话属于「未保存」，回到触发点会从第一句重播。 */
+  function dialogTriggered(W, d) {
+    if (d.when === "start") return true;
+    const a = d.at || [0, 0];
+    return W.player.cx === a[0] && W.player.cy === a[1];
+  }
+  function runDialogs(W) {
+    if (W.curDialog >= 0 || W.player.dead || W.won) return;
+    for (let i = 0; i < W.dialogs.length; i++) {
+      const d = W.dialogs[i];
+      if (W.dialogDone[d.seg]) continue;
+      if (dialogTriggered(W, d)) { W.curDialog = i; W.talkLine = 0; return; }
+    }
+  }
   /** 当前正在显示的那句台词；没有对话时返回 null。 */
   function talkNow(W) {
-    if (!W || W.tutStep >= W.tut.length) return null;
-    const st = W.tut[W.tutStep];
-    if (!st || !st.say || !st.say.length) return null;
-    if (W.talkStep !== W.tutStep) { W.talkStep = W.tutStep; W.talkLine = 0; }
-    if (W.talkLine >= st.say.length) return null;
-    const line = st.say[W.talkLine];
+    if (!W || W.curDialog < 0) return null;
+    const d = W.dialogs[W.curDialog];
+    if (!d || !d.say || !d.say.length) return null;
+    if (W.talkLine >= d.say.length) return null;
+    const line = d.say[W.talkLine];
     if (!line || !line.text) return null;
     return { who: line.who || "deepseek", text: line.text,
-             i: W.talkLine, n: st.say.length, step: W.tutStep, wait: !!st.wait };
+             i: W.talkLine, n: d.say.length, step: W.curDialog, wait: true };
   }
-  /** 空格 / 点击：先翻台词；最后一句之后，wait 步骤直接推进到下一步。 */
+  /** 空格 / 点击：翻下一句；读完最后一句把整段记为已读并收起对话框。 */
   function talkNext(W) {
     if (!W) return false;
     const cur = talkNow(W);
     if (!cur) return false;
-    const st = W.tut[W.tutStep];
-    if (W.talkLine < st.say.length - 1) {
+    const d = W.dialogs[W.curDialog];
+    if (W.talkLine < d.say.length - 1) {
       W.talkLine++;
       sfx("ui");
       return true;
     }
-    W.talkLine = st.say.length;
+    W.dialogDone[d.seg] = true;
+    W.curDialog = -1;
+    W.talkLine = 0;
     sfx("uiOk");
-    if (st.wait) advanceTut(W);
     return true;
   }
 
