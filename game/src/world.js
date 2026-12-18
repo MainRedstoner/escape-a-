@@ -813,7 +813,7 @@ window.WORLD = (() => {
                    onTut: W.onTut };
     for (const k in obj) W[k] = obj[k];
     for (const k in keep) if (keep[k] !== undefined) W[k] = keep[k];
-    /* 旧快照没有探针字段；回档后当前那句台词从头再放一遍（教学进度本身不退回） */
+    /* 旧快照没有探针字段；台词进度不在快照里（续关从头放；回档视为已读，见 revert） */
     W.probes = W.probes || [];
     W.lastProbe = W.lastProbe || null;
     W.talkStep = -1; W.talkLine = 0; W.tutArm = 0;
@@ -863,6 +863,11 @@ window.WORLD = (() => {
     restore(W, c.snap);
     W.commitLog = keep.commitLog;
     for (const k in keep) if (k !== "commitLog") W[k] = keep[k];
+    /* 回档不带回对话：当前步台词视为已读、对话框收起，不重播也不模态挡操作。
+     * 教学进度（tutStep）本身不退回，但「读到第几句」不属于要恢复的世界状态。 */
+    const cur = W.tut[W.tutStep];
+    W.talkStep = W.tutStep;
+    W.talkLine = cur && cur.say ? cur.say.length : 0;
     W.reverted++; W.entropy++;
     sfx("revert");
     toast(W, "回档到 " + c.hash + "（本关第 " + W.reverted + " 次）", "warn");
@@ -1612,7 +1617,7 @@ window.WORLD = (() => {
    * 每一步可以带 say:[{who,text}]，UI 会把它显示成带头像的对话框：
    *   · wait:true 的步骤：玩家看完最后一句再按空格 → 推进到下一步；
    *   · 其余步骤：对话只是旁白，玩家可以边读边操作，条件满足就自动推进。
-   * 台词进度（talkLine/talkStep）也不进快照：回档后当前这句从头再放一遍。 */
+   * 台词进度（talkLine/talkStep）也不进快照：续关从头放；回档视为已读、不重播（revert 里置满）。 */
   function flag(W, name) {
     const f = W.tutFlags;
     f["ev_" + name] = W.tick;
