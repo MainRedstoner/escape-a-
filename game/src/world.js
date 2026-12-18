@@ -1408,17 +1408,12 @@ window.WORLD = (() => {
     dropCrawlers(W);
     bugGravity(W);
 
-    /* 移动代码块：实体常显 + 下一格预警（render.drawMovers），这里再补日志可见性 ——
-     * 下一步要压到玩家时提前警告，真压死了往日志记一条，别死得无声无息。 */
+    /* 移动代码块：默认隐形，console.log 扫到才显形（render.drawMovers 按 reveal 画）。
+     * 不提前警告；真压死了往日志记一条，说明是哪块压的。 */
     for (const m of W.movers) {
-      if (m.warnCd > 0) m.warnCd--;
       let nx = m.x, ny = m.y;
       if (m.axis === "x") nx += m.dir * m.step; else ny += m.dir * m.step;
       const bounce = Math.abs((m.axis === "x" ? nx : ny) - (m.axis === "x" ? m.ox : m.oy)) >= m.span;
-      if (!bounce && boxHitsCell(W, p, nx, ny) && !(m.warnCd > 0)) {
-        toast(W, "移动代码块下一步要压到你站的位置，快让开！", "warn");
-        m.warnCd = STEP_HZ;
-      }
       if (m.cd-- > 0) continue;
       m.cd = m.rate;
       if (bounce) { m.dir = -m.dir; continue; }

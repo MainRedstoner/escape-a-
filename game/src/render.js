@@ -116,7 +116,6 @@ window.RENDER = (() => {
     drawHazardsFront(W, dt);       // CI 红光：在黑暗之上
     drawProbes(W);                 // console.log：飞行体 + 落点 5×5 边界 + 爆点
     drawOverlayMarks(W);           // commit / PR：穿黑暗可见
-    drawMovers(W);                 // 移动代码块：穿黑暗常显 + 下一格预警
     drawPlayer(W, dt);             // 玩家在最上层（判定框 / 施法环也跟着在最上层）
     ctx.restore();
 
@@ -856,15 +855,19 @@ window.RENDER = (() => {
     return m;
   }
 
-  /** 甲虫画在遮罩前（黑暗里仍会被盖住）；移动代码块改到遮罩后常显，见 drawMovers。 */
+  /** 甲虫与移动代码块都画在黑暗遮罩**之下**（受光照/黑暗约束）。 */
   function drawEntities(W) {
     for (const b of W.bugs) drawBug(W, b, 1);
+    drawMovers(W);
   }
 
-  /** 移动代码块穿黑暗常显：以前只画轨道不画实体，压死玩家时屏幕上什么都看不到。
-   *  现在实体常显 + 下一格红色虚线预警，让「被压成二维数组」死得明白。 */
+  /** 移动代码块默认隐藏：只有 console.log 探针扫到（reveal 窗口内）才画，
+   *  且画在黑暗层之下 —— 没被探针照亮的地方仍被黑暗盖住。显形时连带下一格红色虚线预警。 */
   function drawMovers(W) {
-    for (const m of W.movers) drawMover(W, m);
+    for (const m of W.movers) {
+      if (!(W.reveal[WORLD.idx(W, W.layer, m.x, m.y)] > 0)) continue;
+      drawMover(W, m);
+    }
   }
 
   /** 移动块下一步要占的格（与 world.js 的移动 / 折返逻辑一致）；折返那 tick 返回 null。 */
@@ -897,7 +900,7 @@ window.RENDER = (() => {
       ctx.closePath(); ctx.fill();
       ctx.restore();
     }
-    /* 实体：一块带代码括号的金属 slab，常显不受黑暗遮罩 */
+    /* 实体：一块带代码括号的金属 slab；仅在探针 reveal 窗口内被调用（见 drawMovers） */
     ctx.save();
     ctx.translate(cx, cy);
     ctx.fillStyle = "#3a4652";
