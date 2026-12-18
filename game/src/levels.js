@@ -37,13 +37,13 @@ window.GAME_LEVELS = [
    *   3. 在 -o- 上落 commit
    *   4. 再用 console.log 探 5×5，照出藏起来的陷阱
    *
-   * rev=2 是关卡重做的存档断路器：game.js 看到 rev 和存档里的不一致，
-   * 会把这个 id 的旧 commit 与旧教学进度一起丢掉（旧版 l1 是 24×14 俯视，
-   * 直接恢复旧快照会把人塞进一张已经不存在的地图）。
+   * rev=3 把视角从横版翻回俯视（没有重力）：game.js 看到 rev 和存档里的不一致，
+   * 会把这个 id 的旧 commit 与旧教学进度一起丢掉（rev=2 的横版快照带着重力状态，
+   * 直接恢复会把人塞进一套已经不用的物理里；更早的 24×14 旧地图同理）。
    * ============================================================ */
   {
-    id: "l1", rev: 2, name: "第 1 关 · onboarding", mode: "side", w: 64, h: 20,
-    brief: "接手第一天。仓库里没有 README、没有 CI、没有测试，只有一条又黑又窄的走廊。\n丢一条 console.log 照明，把拦路的虫修干净，在 -o- 上落 commit，再把前面那 5×5 里的陷阱照出来。\n横版：A / D 跑，走廊只有一格高 —— 这一关用不到跳。",
+    id: "l1", rev: 3, name: "第 1 关 · onboarding", mode: "top", w: 64, h: 20,
+    brief: "接手第一天。仓库里没有 README、没有 CI、没有测试，只有一条又黑又窄的走廊。\n丢一条 console.log 照明，把拦路的虫修干净，在 -o- 上落 commit，再把前面那 5×5 里的陷阱照出来。\n俯视：A / D 左右走，没有重力，走廊只有一格宽 —— 跟着对话框一步步来。",
     fog: { r: 3.2, mem: 20 },
     tools: { test: 1 },
     requireTut: true, pDeadly: false, jump: 2,
@@ -84,7 +84,7 @@ window.GAME_LEVELS = [
           { who: "deepseek", text: "我是 DeepSeek，旁边这位是 Claude。别慌，先按 A / D 沿走廊走几步。" },
           { who: "claude", text: "记住三件事：修虫、盖测试、commit。死了就回档 —— 只是山会变脏一点。" }
         ] },
-      { when: "move", n: 4, text: "按 A / D 往前走。横版有重力，脚下没东西就会掉。" },
+      { when: "move", n: 4, text: "按 A / D 往前走。俯视没有重力，走廊只有一格宽，一直向右就行。" },
       { when: "zone", at: [8, 10], r: 1, wait: true, text: "按 J 丢一条 console.log。",
         say: [
           { who: "deepseek", text: "前面黑了。按 J 丢一条 console.log —— 它会沿视线直线飞 0.2 秒，落地后照亮周围。" },
