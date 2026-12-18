@@ -191,10 +191,9 @@ window.BUGS = (() => {
   function isLethal(b) {
     const k = get(b.kind);
     if (b.kind === "egg") return false;
-    /* 被 console.log 晃停（stun）或被光照冻住（frozen）时，它连爬都爬不动，
-     * 自然也撞不死人 —— 否则教学关「丢 log 让虫暂停 → 贴上去修」根本走不通：
-     * 玩家一靠近就被一只「暂停中」的虫撞死。醒来之后才恢复致死。 */
-    return !!k.lethal && !(b.frozen > 0) && !(b.stun > 0);
+    /* 晃停（stun）只是让它不爬，不等于安全：贴上去照样撞死，
+     * 所以教学才强调「停了也别松懈、隔着一格多按 H」。光照冻住（frozen）仍豁免。 */
+    return !!k.lethal && !(b.frozen > 0);
   }
 
   /** 这只虫现在能不能被「修」掉 */

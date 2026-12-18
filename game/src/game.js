@@ -137,10 +137,10 @@ window.BUGFIX = (() => {
   function handleLogical(name) {
     if (name === "box") { RENDER.debugBox(); return; }   // 调试：判定箱显隐，任何界面都能切
     if (state === "play") {
-      /* 对话框开着时，空格先把字打完 / 翻下一句；最后一句之后才轮到 wait 教学推进。
-         移动键不在这里消费 —— 边读边走是允许的。 */
-      if (name === "commit" && UI.dialogOpen()) {
-        if (!UI.dialogSkip()) WORLD.talkNext(W);
+      /* 对话框模态：开着时整局禁操作，只认「空格 / 点击翻台词」。
+         空格先把字打完 / 翻下一句；最后一句读完对话框关闭才恢复操作（移动在 world.js 归零）。 */
+      if (UI.dialogOpen()) {
+        if (name === "commit" && !UI.dialogSkip()) WORLD.talkNext(W);
         return;
       }
       const tut = WORLD.tutNow(W);

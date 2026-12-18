@@ -128,7 +128,7 @@ window.UI = (() => {
 
   /* ---------------- 对话框 ----------------
    * 教学步骤的 say 由 world.talkNow() 给出，这里只负责播：头像 / 名字 / 逐字 / 继续提示。
-   * 不是模态：玩家可以继续走、继续按 H / J，只有空格被「翻台词」优先消费（game.js 路由）。 */
+   * 模态：对话框开着时整局禁操作（game.js 挡动作键、world.js 移动归零），空格 / 点击翻台词。 */
   function talkHide() {
     talk.visible = false;
     talk.key = "";

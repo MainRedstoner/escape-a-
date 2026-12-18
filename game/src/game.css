@@ -124,16 +124,17 @@
 /* ---------------- 对话框 ----------------
  * 底部一条终端风对话框：左边是 dsh-tui 搬来的 144×144 像素头像，右边逐字台词。
  * 它盖在 canvas 上、在触屏层之上、在弹窗之下；对话时把左下目标 / 右下日志收起来。 */
+/* 尺寸与主线视觉小说 #textbox 对齐：left/right 64、bottom 30、min-height 196、
+   padding 26/40/22、正文 26px/1.8、名字 19px —— 看起来就是同一块文本框。 */
 .gf-talk {
   position: absolute;
-  left: 50%; bottom: 26px;
-  transform: translateX(-50%);
+  left: 64px; right: 64px; bottom: 30px;
+  min-height: 196px;
   box-sizing: border-box;
   display: flex;
   align-items: flex-start;
-  gap: 14px;
-  width: min(780px, 92vw);
-  padding: 12px 16px 10px 12px;
+  gap: 18px;
+  padding: 26px 40px 22px;
   background: linear-gradient(180deg, rgba(7,14,10,.97), rgba(4,8,6,.95));
   border: 1px solid #2e4a3b;
   border-left: 4px solid var(--gf-talk-accent, #7cf3b0);
@@ -150,8 +151,8 @@
   opacity: .45;
 }
 .gf-talk-av {
-  flex: 0 0 76px;
-  width: 76px; height: 76px;
+  flex: 0 0 96px;
+  width: 96px; height: 96px;
   display: flex; align-items: center; justify-content: center;
   background: radial-gradient(circle at 50% 40%, rgba(124,243,176,.10), rgba(0,0,0,.55) 72%);
   border: 1px solid rgba(124,243,176,.18);
@@ -166,25 +167,25 @@
 }
 .gf-talk-main { flex: 1; min-width: 0; position: relative; z-index: 1; }
 .gf-talk-name {
-  font-size: 13px;
+  font-size: 19px;
   font-weight: 700;
   letter-spacing: .1em;
-  margin-bottom: 3px;
+  margin-bottom: 6px;
   color: var(--gf-talk-accent, #7cf3b0);
   text-shadow: 0 0 12px currentColor;
 }
 .gf-talk-text {
-  font-size: 14px;
-  line-height: 1.7;
+  font-size: 26px;
+  line-height: 1.8;
   color: #e4f6eb;
-  min-height: 3.4em;
+  min-height: 118px;
   white-space: pre-wrap;
   word-break: break-word;
 }
 .gf-talk-next {
   min-height: 1.2em;
-  margin-top: 4px;
-  font-size: 11px;
+  margin-top: 6px;
+  font-size: 16px;
   color: #5f7a6c;
   text-align: right;
   letter-spacing: .06em;
@@ -468,8 +469,9 @@ button.gf-btn:disabled { opacity: .4; cursor: not-allowed; }
 
 /* 触屏：对话框抬到摇杆 / 动作键上方，别和虚拟控件抢位置 */
 #gf-app.gf-touch .gf-talk {
+  left: 3vw; right: 3vw;
   bottom: calc(176px + env(safe-area-inset-bottom, 0px));
-  width: 94vw;
+  min-height: 0;                 /* 横屏手机叠在控件上方，196px 会顶出屏幕 */
   gap: 10px;
   padding: 9px 11px 8px 9px;
 }
@@ -479,7 +481,7 @@ button.gf-btn:disabled { opacity: .4; cursor: not-allowed; }
 #gf-app.gf-touch .gf-talk-next { font-size: 10.5px; }
 #gf-app.gf-touch .gf-talk-next.gf-done { color: var(--gf-talk-accent, #7cf3b0); }
 @media (max-width: 700px) {
-  .gf-talk { bottom: 16px; }
+  .gf-talk { left: 12px; right: 12px; bottom: 16px; min-height: 0; }
   .gf-talk-av { flex-basis: 58px; width: 58px; height: 58px; }
-  .gf-talk-text { font-size: 13px; }
+  .gf-talk-text { font-size: 13px; min-height: 2.8em; }
 }

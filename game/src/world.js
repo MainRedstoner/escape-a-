@@ -1189,8 +1189,9 @@ window.WORLD = (() => {
     const down = W.gravity > 0 ? 1 : -1;
 
     /* 施法不再锁脚：边走边修（finishCast 按连续距离判成败），跳 / 下穿 / 快落也一样放行。
-     * 速度来自 moveVec：键盘是八向满速，摇杆是万向 + 油门（模长越小走得越慢）。 */
-    const mv = I.moveVec();
+     * 速度来自 moveVec：键盘是八向满速，摇杆是万向 + 油门（模长越小走得越慢）。
+     * 对话框开着时整局禁操作：移动向量归零（动作键在 game.js 一并挡掉），读完才恢复。 */
+    const mv = talkNow(W) ? { x: 0, y: 0 } : I.moveVec();
     const ix = mv.x, iy = top ? mv.y : 0;
     const ax = Math.abs(ix), ay = Math.abs(iy);
     if (ax > 0.2) p.dir = ix > 0 ? 1 : -1;
