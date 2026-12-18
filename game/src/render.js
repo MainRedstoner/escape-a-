@@ -116,6 +116,7 @@ window.RENDER = (() => {
     drawHazardsFront(W, dt);       // CI 红光：在黑暗之上
     drawProbes(W);                 // console.log：飞行体 + 落点 5×5 边界 + 爆点
     drawOverlayMarks(W);           // commit / PR：穿黑暗可见
+    drawMovers(W);                 // 移动代码块：穿黑暗常显 + 下一格预警
     drawPlayer(W, dt);             // 玩家在最上层（判定框 / 施法环也跟着在最上层）
     ctx.restore();
 
@@ -855,9 +856,61 @@ window.RENDER = (() => {
     return m;
   }
 
-  /** 甲虫总是可见：不再受光照影响 */
+  /** 甲虫画在遮罩前（黑暗里仍会被盖住）；移动代码块改到遮罩后常显，见 drawMovers。 */
   function drawEntities(W) {
     for (const b of W.bugs) drawBug(W, b, 1);
+  }
+
+  /** 移动代码块穿黑暗常显：以前只画轨道不画实体，压死玩家时屏幕上什么都看不到。
+   *  现在实体常显 + 下一格红色虚线预警，让「被压成二维数组」死得明白。 */
+  function drawMovers(W) {
+    for (const m of W.movers) drawMover(W, m);
+  }
+
+  /** 移动块下一步要占的格（与 world.js 的移动 / 折返逻辑一致）；折返那 tick 返回 null。 */
+  function moverNext(W, m) {
+    let nx = m.x, ny = m.y;
+    if (m.axis === "x") nx += m.dir * m.step; else ny += m.dir * m.step;
+    if (Math.abs((m.axis === "x" ? nx : ny) - (m.axis === "x" ? m.ox : m.oy)) >= m.span) return null;
+    return [nx, ny];
+  }
+
+  function drawMover(W, m) {
+    const cx = (m.x + 0.5) * TS, cy = (m.y + 0.5) * TS;
+    const half = TS * 0.42;
+    /* 下一格预警：红色虚线框 + 方向箭头，提前告诉玩家这块要压去哪 */
+    const nxt = moverNext(W, m);
+    if (nxt) {
+      const nx = (nxt[0] + 0.5) * TS, ny = (nxt[1] + 0.5) * TS;
+      ctx.save();
+      ctx.strokeStyle = "rgba(217,58,43,.75)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.strokeRect(nx - half, ny - half, half * 2, half * 2);
+      ctx.setLineDash([]);
+      ctx.fillStyle = "rgba(217,58,43,.85)";
+      ctx.beginPath();
+      const ax = m.axis === "x" ? m.dir : 0, ay = m.axis === "y" ? m.dir : 0;
+      ctx.moveTo(nx + ax * half * 0.5, ny + ay * half * 0.5);
+      ctx.lineTo(nx - ax * half * 0.2 - ay * half * 0.25, ny - ay * half * 0.2 - ax * half * 0.25);
+      ctx.lineTo(nx - ax * half * 0.2 + ay * half * 0.25, ny - ay * half * 0.2 + ax * half * 0.25);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    /* 实体：一块带代码括号的金属 slab，常显不受黑暗遮罩 */
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = "#3a4652";
+    ctx.strokeStyle = "#7d8fa3";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(-half, -half, half * 2, half * 2, 4); else ctx.rect(-half, -half, half * 2, half * 2);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#cfe9ff";
+    ctx.font = "bold " + Math.floor(TS * 0.34) + "px monospace";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("{ }", 0, 1);
+    ctx.restore();
   }
 
   /** 甲虫画在哪：世界推进的连续位置 sx/sy（没有就退回格坐标），中心 = 格坐标 + 0.5 */
