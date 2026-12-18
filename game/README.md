@@ -77,7 +77,8 @@ commit → 再用 log 探出 5×5 里的隐藏陷阱。
 ```
 bugfix-game.html      根目录入口：启动画面 + 参数转发（?stay=1 停留）
 game/index.html       页面骨架 + <script> 顺序（引擎永远最后）
-game/assets/avatars/  对话框头像：deepseek.png / claude.png（从 dsh-tui 立绘缩成 144×144）
+game/assets/avatars/  对话框头像：deepseek.png / claude.png（从 dsh-tui 立绘缩成 144×144；
+                      上游 MIT，原包 LICENSE 见同目录 LICENSE-dsh-tui）
 game/src/game.css     全部样式（类名前缀 gf-，配色接主线主题变量）
 game/src/util.js      数学 / 哈希 / 输入表 + 摇杆模拟向量（含"键位打乱"给阴间事件用）
 game/src/sfx.js       WebAudio 程序化音效与环境音，零音频素材
