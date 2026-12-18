@@ -601,7 +601,9 @@ window.WORLD = (() => {
     const p = W.player;
     if (p.logCd > 0) { toast(W, "日志还在刷，等一秒", "warn"); return; }
     let dx = p.dir, dy = 0;
-    if (W.mode === "top") { dx = p.lastDx || 1; dy = p.lastDy || 0; }
+    /* 俯视朝向是单轴单位向量（lastDx/lastDy 互斥，初值 (1,0)）——不能给 lastDx 补 || 1：
+       朝上 / 朝下时 lastDx 正当为 0，补成 1 会把探针斜着丢出去。 */
+    if (W.mode === "top") { dx = p.lastDx; dy = p.lastDy; }
     else if (p.lastDy === -1) { dx = 0; dy = -1; }
     /* 位移和旧版完全一致：从玩家中心朝面向扫，最远 LOG_RANGE 格，
        撞到实心就停在最后一格。区别只是现在真的飞过去，而不是瞬移闪光。 */
@@ -613,16 +615,17 @@ window.WORLD = (() => {
     }
     W.probes.push({
       x: p.x, y: p.y, ox: p.x, oy: p.y,
-      dx, dy, dist: steps, speed: steps / LOG_TRAVEL,
+      dx, dy, dist: steps, speed: LOG_RANGE / LOG_TRAVEL,
       t: 0, lightR: LOG_LIGHT_R, seed: W.idc++
     });
     p.logCd = 1.375;
     sfx("log");
     flag(W, "log");
-    note(W, "console.log 丢出：直线飞 " + LOG_TRAVEL.toFixed(1) + " 秒，位移 " + steps + " 格");
+    note(W, "console.log 丢出：恒速直线飞，位移 " + steps + " 格");
   }
 
-  /** 飞行中的探针：直线上按 dist/0.2 秒推进；撞到实心或飞满 0.2 秒就落在原地并销毁。
+  /** 飞行中的探针：恒速（满程 6 格 / 0.2 秒）直线推进，飞够位移就落地销毁 ——
+   *  前方有墙时位移短、落地早，但速度不打折；撞到实心也立即落地。
    *  每 tick 在探针周围盖一圈光 —— 它走过的地方会按 cfg.mem 的记忆窗口留在 lightMap 里。 */
   function updateProbes(W) {
     if (!W.probes || !W.probes.length) return;
@@ -637,7 +640,7 @@ window.WORLD = (() => {
         q.x = nx; q.y = ny;
       }
       stampLight(W, q.x, q.y, q.lightR, 1);
-      if (q.dist <= 0 || q.t >= LOG_TRAVEL - 1e-6) {
+      if (q.dist <= 0 || q.t * q.speed >= q.dist - 1e-6) {
         /* 收尾时对齐到「正好 dist 格」的位置：12 个 tick 的浮点累计不能歪 */
         q.x = q.ox + q.dx * q.dist;
         q.y = q.oy + q.dy * q.dist;

@@ -88,10 +88,10 @@ window.GAME_LEVELS = [
       { when: "move", n: 4, text: "按 A / D 往前走。俯视没有重力，走廊只有一格宽，一直向右就行。" },
       { when: "zone", at: [8, 10], r: 1, wait: true, text: "按 J 丢一条 console.log。",
         say: [
-          { who: "deepseek", text: "前面黑了。按 J 丢一条 console.log —— 它会沿视线直线飞 0.2 秒，落地后照亮周围。" },
+          { who: "deepseek", text: "前面黑了。按 J 丢一条 console.log —— 它会沿视线恒速直飞，最远 6 格（满程 0.2 秒），撞墙提前落地，照亮周围。" },
           { who: "claude", text: "被它照到的虫会当场愣 6 秒 —— 这 6 秒里撞不死你，别浪费这个窗口。" }
         ] },
-      { when: "log", n: 1, text: "按 J 丢一条 console.log：直线飞 0.2 秒，照亮一路；范围内的甲虫暂停活动 6 秒（期间不致死）。" },
+      { when: "log", n: 1, text: "按 J 丢一条 console.log：恒速直飞最远 6 格（满程 0.2 秒），照亮一路；范围内的甲虫暂停活动 6 秒（期间不致死）。" },
       { when: "kill", n: 1, text: "贴近那只游荡甲虫，按 H 修掉。",
         say: [
           { who: "claude", text: "看见前面的游荡甲虫了吗？贴近按 H 修掉。被 log 照到的话它会愣 6 秒，这 6 秒里撞不死你。" }
