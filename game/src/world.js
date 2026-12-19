@@ -1479,7 +1479,8 @@ window.WORLD = (() => {
       const c = W.crawlers[i];
       const dx = Math.abs(px - (c.x + 0.5));
       const dy = (py - (c.y + 0.5)) * W.gravity;      // >0 = 玩家在陷阱下方
-      if (dx > 0.85 || dy <= 0 || dy > c.range) continue;
+      /* dy>-1：玩家跳坑腾空到洞口同高也算「经过下方」，否则低矮天花板的陷阱跳过去永远不触发 */
+      if (dx > 0.85 || dy <= -1 || dy > c.range) continue;
       W.crawlers.splice(i, 1);
       const pool = ["walk", "chase", "jumper"];
       const kind = pool[U.rint(W.rng, pool.length)];
