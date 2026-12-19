@@ -122,6 +122,7 @@ window.WORLD = (() => {
   /* ================= 阻挡判定 ================= */
   function moverAt(W, x, y) { for (const m of W.movers) if (m.x === x && m.y === y) return m; return null; }
   function solidAt(W, x, y) {
+    if (y >= W.h) return false;                 // 地图底下是空的：洞穿底界才掉得出去
     if (!inb(W, x, y)) return true;
     if (moverAt(W, x, y)) return true;
     const ch = tile(W, x, y);
@@ -291,7 +292,7 @@ window.WORLD = (() => {
       player: { x: st.x + 0.5, y: st.y + 1 - P_S, cx: st.x, cy: st.y,
                 vx: 0, vy: 0, dir: 1, lastDx: 1, lastDy: 0,
                 grounded: false, coyote: 0, jumpBuf: 0, dropT: 0, landT: 0,
-                cast: null, dead: false, inv: 0, stun: 0, logCd: 0, voidFall: 0 },
+                cast: null, dead: false, inv: 0, stun: 0, logCd: 0 },
       bugs: [], movers: [], bands: [], leaks: [], ghosts: [], trail: [],
       tools: { test: (lv.tools && lv.tools.test) || 0 },
       commitLog: [], entropy: 0, reverted: 0, kills: 0, seenKinds: {},
@@ -762,7 +763,7 @@ window.WORLD = (() => {
       p.x = (p.x || 0) + 0.5;
       p.y = (p.y || 0) + 1 - P_S;                   // 旧格坐标 → 连续坐标：让判定箱整个落在格内
       p.vx = 0; p.vy = 0; p.airUp = 0;
-      p.grounded = false; p.coyote = 0; p.jumpBuf = 0; p.dropT = 0; p.voidFall = 0;
+      p.grounded = false; p.coyote = 0; p.jumpBuf = 0; p.dropT = 0;
       p.logCd = (p.logCd || 0) * sec;
       p.inv = (p.inv || 0) * sec;
       p.stun = (p.stun || 0) * sec;
@@ -1216,19 +1217,6 @@ window.WORLD = (() => {
       return;
     }
 
-    /* 横版 · 坠入无底洞：失去竖直支撑，直直掉穿底界，出地图才死（hazardCheck 判）。
-       水平保留碰撞（贴着洞壁），速度收住，别横着飘出洞。 */
-    if (p.voidFall) {
-      p.vx = approach(p.vx, 0, AIR_ACC * DT);
-      moveX(W, p.vx * DT);
-      p.vy += GRAV * down * DT;
-      if (down > 0) p.vy = Math.min(p.vy, MAX_FALL); else p.vy = Math.max(p.vy, -MAX_FALL);
-      p.y += p.vy * DT;
-      syncCell(p);
-      p.grounded = false;
-      return;
-    }
-
     /* 横版 */
     p.vx = approach(p.vx, tvx, (p.grounded ? ACC_SIDE : AIR_ACC) * DT);
     moveX(W, p.vx * DT);
@@ -1305,11 +1293,9 @@ window.WORLD = (() => {
     if (atCommitTile(W)) { flag(W, "nearCommit"); if (!W.tutFlags.sawCommit) { W.tutFlags.sawCommit = 1; note(W, "这里有个 -o- ：按 空格 落一个 commit"); } }
   }
 
-  /** 坑 / 尖刺 / 假地板：俯视看中心格；横版身体在标记行、脚踩下方岩层，分开判 ——
-   *  · 玻璃渣 / 假地板是「地面陷阱」：站在地面上（grounded）且身体格是它才死，跳过去安全；
-   *  · 深坑是「地板缺口」：脚真的掉进去（探入 > 0.3）且是无底坑格，就进入坠落（voidFall），
-   *    失去竖直支撑直直掉穿底界，超出地图才死；下方还是坑的是洞口标记、下方实心的是浅坑，
-   *    都不触发，跳坑掠过标记行不会被误杀。 */
+  /** 坑 / 尖刺 / 假地板：俯视看中心格；横版坑只是「没有碰撞」——
+   *  掉下去由正常物理落在下方实地（下层 / 底界），只有真的掉出地图才死；
+   *  玻璃渣 / 假地板是「地面陷阱」：站在地面上（grounded）且身体格是它才死，跳过去安全。 */
   function hazardCheck(W) {
     const p = W.player;
     if (W.mode === "top") {
@@ -1318,27 +1304,13 @@ window.WORLD = (() => {
       die(W, ch === "&" ? "那是块假地板，下面是空的" : ch === "x" ? "踩在一地 undefined 上" : "掉进深坑（一个没人测过的接口）");
       return true;
     }
-    const down = W.gravity > 0 ? 1 : -1;
-    /* 已在无底洞下坠：不再判别的，掉出地图才死 */
-    if (p.voidFall) {
-      if (p.y > W.h + 0.5 || p.y < -0.5) { die(W, "掉出屎山 —— 下面没有代码了"); return true; }
-      return false;
-    }
+    /* 掉出地图才死（洞穿底界 / 重力翻转到顶界外） */
+    if (p.y > W.h + 0.5 || p.y < -0.5) { die(W, "掉出屎山 —— 下面没有代码了"); return true; }
     const body = tile(W, p.cx, p.cy);
     if (p.grounded && (body === "x" || body === "&")) {
       die(W, body === "&" ? "那是块假地板，下面是空的" : "踩在一地 undefined 上");
       return true;
     }
-    const bot = p.y + down * P_S;                     // 判定沿 = 阴影下缘切线：影子悬进坑里也算数
-    const fy = Math.floor(bot);
-    const fx = Math.floor(p.x);
-    if (!inb(W, fx, fy)) return false;
-    if (!isPitAt(W, fx, fy)) return false;
-    const depth = down > 0 ? bot - fy : (fy + 1) - bot;
-    if (depth <= 0.30) return false;
-    const ny = fy + down;
-    if (inb(W, fx, ny) && (isPitAt(W, fx, ny) || bugSupport(W, fx, ny))) return false;
-    p.voidFall = 1; p.grounded = false; sfx("fall");   // 无底洞：直直掉下去，出地图才死
     return false;
   }
 
