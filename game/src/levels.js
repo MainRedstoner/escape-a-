@@ -186,7 +186,7 @@ window.GAME_LEVELS = [
    * 第 3 关 · 横版：第一次有重力，第一次坐标系被人翻过去
    * ============================================================ */
   {
-    id: "l3", rev: 5, name: "第 3 关 · 换个角度看屎山", mode: "side", w: 35, h: 16,
+    id: "l3", rev: 6, name: "第 3 关 · 换个角度看屎山", mode: "side", w: 35, h: 16,
     brief: "这一关是横版：A / D 跑，W / ↑ 跳，脚下没东西就会掉。跳固定 2 格高，2 格宽的窟窿跑起来跳得过去，3 格就别试了。\n按住 S 可以快速下落，也能从单杠平台（＋）上直接跳下去。",
     fog: { r: 4.2, mem: 20 },
     tools: { test: 2 },
@@ -217,6 +217,11 @@ window.GAME_LEVELS = [
       { at: [12, 8], kind: "crawler", range: 4 },
       { at: [15, 8], kind: "crawler", range: 4 },
       { at: [18, 4], kind: "jumper" },
+      /* 上层平台也布虫，别全挤在地面 */
+      { at: [17, 4], kind: "walk", dir: "h" },
+      { at: [13, 6], kind: "walk", dir: "h" },
+      { at: [8, 8], kind: "walk", dir: "h" },
+      { at: [29, 8], kind: "chase" },
       { at: [20, 10], kind: "chase" },
       { at: [28, 10], kind: "legacy", dir: "h" }
     ],
