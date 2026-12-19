@@ -81,13 +81,15 @@ window.WORLD = (() => {
   function setTileRaw(W, L, x, y, ch) { if (inb(W, x, y)) W.layers[L][y * W.w + x] = ch; }
   function tile(W, x, y) { return tileRaw(W, W.layer, x, y); }
   function setTile(W, x, y, ch) { setTileRaw(W, W.layer, x, y, ch); }
-  /** 塌方：标记格变坑；横版还要抽掉脚下的支撑，让它真的成为能掉下去的洞，
-   *  而不是「标记塌了、下面岩层还在」的无害假坑。 */
+  /** 塌方：横版只是单纯移除碰撞（变空气），抽掉脚下支撑让人掉到下一层实地，
+   *  掉下去落在下方实地上、不死 —— 不是「踩到即死」的坑；俯视仍变致命坑。 */
   function collapseAt(W, x, y) {
-    setTile(W, x, y, "~");
     if (W.mode === "side") {
+      setTile(W, x, y, "_");
       const by = y + (W.gravity > 0 ? 1 : -1);
-      if (inb(W, x, by) && solidAt(W, x, by)) setTile(W, x, by, "~");
+      if (inb(W, x, by) && solidAt(W, x, by)) setTile(W, x, by, "_");
+    } else {
+      setTile(W, x, y, "~");
     }
   }
   function dyn(W, x, y) {
