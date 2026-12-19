@@ -116,6 +116,7 @@ window.RENDER = (() => {
     drawHazardsFront(W, dt);       // CI 红光：在黑暗之上
     drawProbes(W);                 // console.log：飞行体 + 落点 5×5 边界 + 爆点
     drawOverlayMarks(W);           // commit / PR：穿黑暗可见
+    drawHeisen(W);                 // 海森堡虫：黑暗里显形 / 被观测卡住时实画
     drawPlayer(W, dt);             // 玩家在最上层（判定框 / 施法环也跟着在最上层）
     ctx.restore();
 
@@ -813,10 +814,22 @@ window.RENDER = (() => {
     return m;
   }
 
-  /** 甲虫与移动代码块都画在黑暗遮罩**之下**（受光照/黑暗约束）。 */
+  /** 甲虫与移动代码块都画在黑暗遮罩**之下**（受光照/黑暗约束）。
+   *  海森堡虫例外：它「只在黑暗里显形」，画在遮罩之上（drawHeisen）。 */
   function drawEntities(W) {
-    for (const b of W.bugs) drawBug(W, b, 1);
+    for (const b of W.bugs) { if (BUGS.get(b.kind).invisible) continue; drawBug(W, b, 1); }
     drawMovers(W);
+  }
+
+  /** 海森堡虫：观测决定它存不存在。黑暗里半透明闪烁显形；被光照到（观测）当场卡住、
+   *  卡住时实画（这才修得掉）；光照里没被卡住时反而看不见。画在黑暗遮罩之上。 */
+  function drawHeisen(W) {
+    for (const b of W.bugs) {
+      if (!BUGS.get(b.kind).invisible) continue;
+      if (b.frozen > 0) { drawBug(W, b, 1); continue; }
+      if (WORLD.brightness(W, b.x, b.y) > 0) continue;   // 光里不显形
+      drawBug(W, b, 0.55 + 0.25 * Math.sin(time * 9));
+    }
   }
 
   /** 移动代码块默认隐藏：只有 console.log 探针扫到（reveal 窗口内）才画，
@@ -1276,7 +1289,7 @@ window.RENDER = (() => {
     for (const p of W.fakePrs) if (lit(p.x, p.y)) prMark(W, p.x, p.y, 1);
   }
 
-  /** 海森堡虫的「黑暗显形」已经取消 —— 甲虫总是可见，不再需要单独一层 */
+  /** 海森堡虫的「黑暗显形」见 drawHeisen（画在黑暗遮罩之上） */
 
   function drawScreenFx(W) {
     /* 全屏暗角 */
