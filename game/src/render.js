@@ -117,6 +117,7 @@ window.RENDER = (() => {
     drawProbes(W);                 // console.log：飞行体 + 落点 5×5 边界 + 爆点
     drawOverlayMarks(W);           // commit / PR：穿黑暗可见
     drawHeisen(W);                 // 海森堡虫：黑暗里显形 / 被观测卡住时实画
+    drawSnakes(W);                 // 蟒蛇清场：奖励关的演出，穿黑暗可见
     drawPlayer(W, dt);             // 玩家在最上层（判定框 / 施法环也跟着在最上层）
     ctx.restore();
 
@@ -1314,6 +1315,52 @@ window.RENDER = (() => {
     ctx.clearRect(0, 0, view.w, view.h);
     ctx.fillStyle = "#05070a";
     ctx.fillRect(0, 0, view.w, view.h);
+  }
+
+  /* ---------------- 蟒蛇清场（第 4 关奖励关） ----------------
+   * 一黄一蓝两条蟒蛇从桥中间窜出，相向扫过虫巢。身体用一串渐细的圆叠出波浪，
+   * 头画眼睛和吐信。只在 W.snakes 存活时画；扫完（done）后随尾段淡出。 */
+  function drawSnakes(W) {
+    const s = W.snakes;
+    if (!s) return;
+    const k = Math.min(1, s.t / s.dur);
+    const tailTicks = 1.2 * WORLD.STEP_HZ;
+    const alpha = s.t > s.dur ? Math.max(0, 1 - (s.t - s.dur) / tailTicks) : 1;
+    if (alpha <= 0) return;
+    const span = s.x1 - s.x0;
+    snakeOne(W, s.x0 + span * k, s.y - 0.45, -1, "#ffd24a", "#c99a1e", alpha);  // 黄：向右扫，身体拖在左
+    snakeOne(W, s.x1 - span * k, s.y + 0.45, 1, "#4aa3ff", "#2a6fc0", alpha);   // 蓝：向左扫，身体拖在右
+  }
+  function snakeOne(W, hx, y, backDir, color, shade, alpha) {
+    const segs = 16, segLen = 0.32, amp = 0.30, phase = time * 7;
+    const fd = -backDir;                       // 头的朝向（前进方向）
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    /* 身体：从尾到头叠圆，越靠近头越粗 */
+    for (let i = segs; i >= 1; i--) {
+      const x = (hx + backDir * i * segLen) * TS;
+      const yy = (y + Math.sin(phase + i * 0.55) * amp * (i / segs * 0.7 + 0.3)) * TS;
+      const r = TS * 0.20 * (1 - i / segs * 0.72);
+      ctx.fillStyle = i % 3 === 0 ? shade : color;
+      ctx.beginPath(); ctx.arc(x, yy, r, 0, Math.PI * 2); ctx.fill();
+    }
+    /* 头 */
+    const hxx = hx * TS, hy = (y + Math.sin(phase) * amp * 0.3) * TS;
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.ellipse(hxx, hy, TS * 0.24, TS * 0.18, 0, 0, Math.PI * 2); ctx.fill();
+    /* 眼 */
+    ctx.fillStyle = "#141414";
+    ctx.beginPath(); ctx.arc(hxx + fd * TS * 0.08, hy - TS * 0.07, TS * 0.045, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(hxx + fd * TS * 0.08, hy + TS * 0.07, TS * 0.045, 0, Math.PI * 2); ctx.fill();
+    /* 吐信 */
+    ctx.strokeStyle = "#ff5a5a"; ctx.lineWidth = 1.5; ctx.lineCap = "round";
+    const tx = hxx + fd * TS * 0.22;
+    ctx.beginPath();
+    ctx.moveTo(hxx + fd * TS * 0.18, hy); ctx.lineTo(tx + fd * TS * 0.10, hy);
+    ctx.moveTo(tx + fd * TS * 0.04, hy); ctx.lineTo(tx + fd * TS * 0.12, hy - 4);
+    ctx.moveTo(tx + fd * TS * 0.04, hy); ctx.lineTo(tx + fd * TS * 0.12, hy + 4);
+    ctx.stroke();
+    ctx.restore();
   }
 
   function reset() {

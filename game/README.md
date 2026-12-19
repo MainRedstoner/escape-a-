@@ -133,13 +133,20 @@ URL 参数：`game/index.html?level=3` 直跳某关简报（未解锁会被拽�
 2. 想加新地块就改 `tiles.js`，新虫种就改 `bugs.js` —— 两边都要给 `hint`，图鉴会自动长出来。
    横版里的虫可以写 `range: 2` 围着出生点巡逻（不带就是全图走）；爬墙虫只在 `mode:"side"` 生成。
 3. 阴间脚本写在 `events[]` 里（`when: tick|onEnter|onKillKind|onRevert|onCommit|onBug|onPr`）。
-   `when:"tick"` 的 `at` 是**秒数**；动作自带的坐标一律塞进 `acts:[{act:…, at:[x,y]}]`，
-   同一行写两个 `at:` 会被后者覆盖 —— 校验器会抓这个。
+   动作白名单：`msg / spawn / blackout / scramble / unscramble / fakePr / snakes`（改 `world.js` 的 `act1()`
+   要同步 `tools/validate_game.py` 的 `ACTS`）。`when:"tick"` 的 `at` 是**秒数**；动作自带的坐标一律塞进
+   `acts:[{act:…, at:[x,y]}]`，同一行写两个 `at:` 会被后者覆盖 —— 校验器会抓这个。
+   `snakes` 是第 4 关奖励关的蟒蛇清场：在虫巢上方触发，一黄一蓝两条蟒蛇扫过、秒杀全场甲虫并点亮虫巢。
 4. 教学 `tut[]` 除了 `when`（`move|log|kill|test|commit|nearCommit|zone|scout|bugsLeft|pr|dead|revert|tick`），
    还可以带 `wait:true` + `say:[{who:"deepseek"|"claude", text:"…"}]` 弹对话框；
    `when:"zone"` 用 `at:[x,y]` + `r`（切比雪夫半径）在特定位置引入台词，
    `when:"scout"` 等的是「本次进入这一步之后，console.log 的 5×5 里照出过隐藏地块」。
 5. 跑 `python tools/validate_game.py`，必须"关卡校验通过"。
+6. **双相位关卡（目前只有第 4 关）**：给关卡加 `phase2: { good, bad }`，每份都是关卡形状的数据
+   （自带 `id`，校验器会当独立关卡逐一校验）。相位 1 的 PR 激活后被踩到 → **不通关**，`world.enterPhase2()`
+   按 `flags.depsDone` 选 `good` / `bad` 原地重建世界（地图 / 虫群 / 光照 / 事件全换，击杀 / 熵 / 回档数 /
+   图鉴 / commit 历史保留），并落一个 commit。整份世界仍可快照，回档到相位 1 的 commit 就回到相位 1。
+   `good` 那份标 `autoKill: true`：虫巢与玩家隔离、由 `snakes` 清场，校验器据此跳过「虫必须玩家走得到」与测试配额检查。
 
 ## 七、以后怎么接进视觉小说
 

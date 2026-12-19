@@ -230,6 +230,8 @@ window.BUGFIX = (() => {
       W.onTut = (step, flags) => GSAVE.setTut(lv.id, step, flags);
       W.onToast = (text, tone) => { UI.toast(text, tone); if (tone === "tut") RENDER.flash("white", 0.1); };
       W.onCommit = entry => { GSAVE.recordCommit(lv.id, entry); RENDER.flash("white", 0.25); RENDER.kick(4); };
+      /* 第 4 关相位传送：地图整张换掉，渲染缓存 / 相机跟着重置，白闪 + 震屏当传送演出 */
+      W.onPhase = kind => { RENDER.reset(); RENDER.flash("white", 0.6); RENDER.kick(6); };
       W.onDeath = why => {
         state = "dead"; runDeaths++;
         GSAVE.bumpDeath(lv.id); GSAVE.noteCodex(W.seenKinds);

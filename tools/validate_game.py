@@ -16,6 +16,9 @@
   7. 可达性：从 @ 出发，能不能走到 P、每一个 commit 点、每一只虫的位置
      （俯视按四方向；横版按 ±2 格的跳/落近似，忽略陷阱，只验几何）
 
+第 4 关的 `phase2.good / phase2.bad` 各自带 `id`，会被当成独立关卡逐一校验。
+标了 `autoKill: true` 的那份（蟒蛇清场奖励关）虫巢与玩家隔离，跳过「虫必须走得到」与测试配额检查。
+
 它不模拟虫子和事件，所以「几何可达」只是必要条件；真正的通关验证在
 .tmp/game_bot.js（node 里驱动 game/src/world.js 跑 bot），那是开发期自测，不入库。
 """
@@ -35,7 +38,7 @@ TILE_CHARS = set(" .#_+~\"&tsdbjwm gC!oPxXl") - {"X", " "}
 LEGAL = set(" .#_+~\"&tsdbjwmgC!oxPld") | {"@"}
 BUG_KINDS = {"docile", "walk", "chase", "legacy", "breeder", "egg", "jumper",
              "heisen", "crawler", "timer", "boss"}
-ACTS = {"msg", "spawn", "blackout", "scramble", "unscramble", "fakePr"}
+ACTS = {"msg", "spawn", "blackout", "scramble", "unscramble", "fakePr", "snakes"}
 NEEDS_AT = {"fakePr"}   # spawn 可以不给 at（随机黑暗格）
 NEEDS_R = set()
 RECUR_KINDS = {"legacy", "boss"}   # 没测试罩就删会复发的虫
@@ -130,6 +133,8 @@ def read_levels(path):
             cur["test"] = int(t.group(1)) if t else 0
         if re.match(r"\s*(requireTut|ghostTrail)\s*:", line):
             cur["requireTut"] = True
+        if re.search(r"\bautoKill\s*:\s*true", line):
+            cur["autoKill"] = True
         if re.match(r"\s*pads\s*:", line):
             cur["pads"] = [int(v) for v in re.findall(r"\d+", line)]
 
@@ -289,7 +294,7 @@ def check(lv):
             recurl += 1
 
     budget = lv.get("test", 0) + lv.get("giveTests", 0)
-    if recurl > budget:
+    if recurl > budget and not lv.get("autoKill"):
         ps.append(Prob(rid, f"祖传虫/本体 {recurl} 只，但测试配额只有 {budget} 份 —— 删不干净，无法解锁 PR"))
 
     # 依赖地砖顺序
@@ -332,7 +337,7 @@ def check(lv):
                     if (x, y) not in rr:
                         ps.append(Prob(rid, f"({x},{y}) 从起点走不到（{label} 图层）"))
                 for bx, by, kind in lv["bugs"]:
-                    if (bx, by) not in rr and kind != "crawler":
+                    if (bx, by) not in rr and kind != "crawler" and not lv.get("autoKill"):
                         ps.append(Prob(rid, f"虫 {kind} @({bx},{by}) 玩家走不到，杀不掉"))
     return ps
 

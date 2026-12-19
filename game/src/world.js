@@ -271,14 +271,18 @@ window.WORLD = (() => {
   /* ================= 建关 ================= */
   function create(li, opts) {
     opts = opts || {};
-    const lv = LEVELS[li];
-    if (!lv) throw new Error("没有第 " + li + " 关");
+    const base = LEVELS[li];
+    if (!base) throw new Error("没有第 " + li + " 关");
+    /* opts.phase：第 4 关的「第二相位」变体（good/bad），本身也是一份关卡形状的数据。
+       身份（li/id/name）仍用本关，地图 / 虫群 / 事件 / 教学用变体。 */
+    const lv = opts.phase || base;
 
     const layers = [flat(lv.rows)];
     const st = findChar(lv.rows, "@");
 
     const W = {
-      li, id: lv.id, name: lv.name, mode: lv.mode || "top", modeBase: lv.mode || "top",
+      li, id: base.id, name: base.name, phase: opts.phase ? 1 : 0, phaseKind: opts.phaseKind || null,
+      mode: lv.mode || "top", modeBase: lv.mode || "top",
       w: lv.w || lv.rows[0].length, h: lv.h || lv.rows.length, layers, layer: 0,
       dyn: {},
       lit: new Array(layers.length * lv.w * lv.h).fill(-1),
@@ -291,7 +295,7 @@ window.WORLD = (() => {
                 vx: 0, vy: 0, dir: 1, lastDx: 1, lastDy: 0,
                 grounded: false, coyote: 0, jumpBuf: 0, dropT: 0, landT: 0,
                 cast: null, dead: false, inv: 0, stun: 0, logCd: 0 },
-      bugs: [], crawlers: [], movers: [], bands: [], leaks: [], ghosts: [], trail: [],
+      bugs: [], crawlers: [], movers: [], bands: [], leaks: [], ghosts: [], trail: [], snakes: null,
       tools: { test: (lv.tools && lv.tools.test) || 0 },
       commitLog: [], entropy: 0, reverted: 0, kills: 0, seenKinds: {},
       tick: 0, seed: opts.seed || (1234 + li * 77), rng: U.rngNew(opts.seed || (1234 + li * 77)),
@@ -304,7 +308,8 @@ window.WORLD = (() => {
       idc: 1, lamps: [], lampCov: [], mapCommits: collect(lv.rows, "o"),
       lightS: LIGHT_S, lightMap: [], lightT: [],
       prs: collect(lv.rows, "P"), fakePrs: collect(lv.rows, "!"),
-      deps: [], belts: [], events: lv.events || [], tut: lv.tut || []
+      deps: [], belts: [], events: lv.events || [], tut: lv.tut || [],
+      mutatePts: lv.mutate || [], mutateWall: !!lv.mutateWall
     };
     W.lightMap = new Array(W.w * W.h * LIGHT_S * LIGHT_S).fill(0);
     W.lightT = new Array(W.w * W.h * LIGHT_S * LIGHT_S).fill(-1);
@@ -832,6 +837,9 @@ window.WORLD = (() => {
     W.crawlers = W.crawlers || [];
     W.lastProbe = W.lastProbe || null;
     W.dialogDone = W.dialogDone || {};
+    W.phase = W.phase || 0;
+    W.snakes = W.snakes || null;
+    W.mutatePts = W.mutatePts || [];
     W.curDialog = -1; W.talkLine = 0; W.tutArm = 0;
     syncCell(W.player);
     W.trail = [];
@@ -893,11 +901,11 @@ window.WORLD = (() => {
   /** 回档不免费：熵攒够两层，屎山就长一层 */
   function mutate(W) {
     if (W.entropy % 2 !== 0) return;
-    const lv = LEVELS[W.li];
+    const pts = W.mutatePts || [];
     let made = null;
-    if (lv.mutate && lv.mutate.length) {
+    if (pts.length) {
       for (let i = 0; i < 6 && !made; i++) {
-        const m = lv.mutate[U.rint(W.rng, lv.mutate.length)];
+        const m = pts[U.rint(W.rng, pts.length)];
         made = spawn(W, m.kind, m.at[0], m.at[1]);
       }
     }
@@ -907,7 +915,7 @@ window.WORLD = (() => {
       toast(W, "屎山又长了一层：回档的代价是多了一只「" + BUGS.get(made.kind).label + "」", "bad");
       note(W, "熵增 " + W.entropy + " → 长出 " + BUGS.get(made.kind).label);
     }
-    if (lv.mutateWall && W.entropy > 2 && U.rnd(W.rng) < 0.7) {
+    if (W.mutateWall && W.entropy > 2 && U.rnd(W.rng) < 0.7) {
       for (let tries = 0; tries < 40; tries++) {
         const x = U.rint(W.rng, W.w), y = U.rint(W.rng, W.h);
         if (x === W.player.cx && y === W.player.cy) continue;
@@ -999,6 +1007,7 @@ window.WORLD = (() => {
         sfx("glitch"); toast(W, a.text || "键盘被 AI 改了 —— 方向键和 WASD 一起转了，看清了再走", "bad"); break;
       case "unscramble": U.Input.unscramble(); W.flags.scrambled = 0; break;
       case "fakePr": W.fakePrs.push({ x: a.at[0], y: a.at[1] }); setTile(W, a.at[0], a.at[1], "!"); toast(W, "远处亮起一个 PR 门（顺路得有点可疑）", "warn"); break;
+      case "snakes": startSnakes(W); break;
       default: break;
     }
   }
@@ -1201,7 +1210,11 @@ window.WORLD = (() => {
     if (ch === "!" ) { die(W, "404：那个 PR 门是画上去的"); return; }
     if (ch === "P") {
       /* 通关只看 PR 门是否激活（虫清零），教学没走完也不拦 */
-      if (W.prReady) { win(W); return; }
+      if (W.prReady) {
+        /* 第 4 关：PR 不是终点，是传送门 —— 依赖踩对进蟒蛇奖励关，踩错进黑暗迷宫 */
+        if (!W.phase && LEVELS[W.li].phase2) { enterPhase2(W); return; }
+        win(W); return;
+      }
       if (W.pDeadly) { die(W, "PR 没解锁就提交 —— CI 当场把你挂了"); return; }
       toast(W, "PR 门还没解锁：还剩 " + W.bugs.length + " 只甲虫", "warn");
     }
@@ -1283,6 +1296,7 @@ window.WORLD = (() => {
 
     /* console.log 探针：先飞、先照明、先晃停，再让虫群按 stun 跳过这一 tick */
     updateProbes(W);
+    updateSnakes(W);
 
     /* 虫群 */
     for (const b of W.bugs.slice()) {
@@ -1510,6 +1524,66 @@ window.WORLD = (() => {
     if (W.onWin) W.onWin();
   }
 
+  /* ================= 第 4 关 · 第二相位 =================
+   * PR 门把玩家传送到一张新图：依赖链踩通（depsDone）→ 奖励关（一座桥 + 蟒蛇清场）；
+   * 没踩通 → 黑暗迷宫。跨相位保留击杀 / 熵 / 回档数 / 图鉴 / commit 历史 / RNG，
+   * 地图 / 虫群 / 光照 / 事件 / 教学全换成新相位的。整份世界仍可 JSON 快照，回档照常。 */
+  function enterPhase2(W) {
+    const p2 = LEVELS[W.li].phase2;
+    const good = !!W.flags.depsDone;
+    const variant = good ? p2.good : p2.bad;
+    const fresh = create(W.li, { phase: variant, phaseKind: good ? "good" : "bad" });
+    /* 这些是「本局运行状态」，跨相位保留；其余字段一律换成新相位建出来的。 */
+    const KEEP = { li: 1, id: 1, name: 1, kills: 1, entropy: 1, reverted: 1, seenKinds: 1,
+                   commitLog: 1, tick: 1, seed: 1, rng: 1, idc: 1,
+                   api: 1, onCommit: 1, onDeath: 1, onWin: 1, onToast: 1, onTut: 1, onPhase: 1 };
+    const depsDone = W.flags.depsDone;
+    for (const k in fresh) {
+      if (KEEP[k] || typeof fresh[k] === "function") continue;
+      W[k] = fresh[k];
+    }
+    W.phase = 1;
+    W.flags.depsDone = depsDone;   // 记录「是怎么进来的」，快照 / 回档都带着
+    W.fired = {};                  // 新相位的事件重新武装
+    updateLight(W);
+    pushCommit(W, good ? "分支合并 · 依赖全通，蟒蛇开路" : "分支合并 · 依赖没通，掉进黑暗迷宫");
+    if (W.onPhase) W.onPhase(W.phaseKind);
+    toast(W, good ? "依赖链全通 —— PR 把你送上一座干净的桥" : "依赖没踩通 —— PR 把你甩进了一座黑暗迷宫", good ? "good" : "bad");
+  }
+
+  /** 奖励关的蟒蛇清场：桥中间触发，一黄一蓝两条蟒蛇扫过虫巢，秒杀所有甲虫。
+   *  虫巢与玩家隔离，玩家全程安全。动画状态（W.snakes）进快照，回档可重放。 */
+  function startSnakes(W) {
+    if (W.snakes || !W.bugs.length) return;
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const b of W.bugs) { x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x); y0 = Math.min(y0, b.y); y1 = Math.max(y1, b.y); }
+    W.snakes = { t: 0, dur: Math.round(2.0 * STEP_HZ), killAt: Math.round(1.3 * STEP_HZ),
+                 x0: x0 - 1.5, x1: x1 + 1.5, y: (y0 + y1) / 2, done: false };
+    sfx("snake");
+    toast(W, "桥下窜出一黄一蓝两条蟒蛇 —— 它们朝虫巢去了！", "good");
+    note(W, "蟒蛇清场");
+  }
+  function updateSnakes(W) {
+    const s = W.snakes;
+    if (!s) return;
+    s.t++;
+    /* 蟒蛇扫过之处点亮虫巢，让玩家看清这场清场（光照走记忆窗口，扫完会自然暗回去） */
+    const k = Math.min(1, s.t / s.dur);
+    const hx = s.x0 + (s.x1 - s.x0) * k;
+    stampLight(W, hx + 0.5, s.y + 0.5, 3.6, 1);
+    stampLight(W, s.x0 + s.x1 - hx + 0.5, s.y + 0.5, 3.6, 1);
+    if (!s.done && s.t >= s.killAt) {
+      s.done = true;
+      let n = 0;
+      for (const b of W.bugs.slice()) { removeBug(W, b); W.kills++; n++; }
+      if (n) { sfx("boom"); toast(W, "蟒蛇把甲虫全吞了（" + n + " 只）—— PR 解锁", "good"); note(W, "蟒蛇清场 " + n + " 只"); }
+      checkPr(W);
+      /* 万一玩家已经站在 PR 上等着：解锁当场就结算，不用退一步再踩 */
+      if (W.prReady && tile(W, W.player.cx, W.player.cy) === "P") win(W);
+    }
+    if (s.t >= s.dur + Math.round(1.2 * STEP_HZ)) W.snakes = null;   // 收尾后清掉
+  }
+
   /* ================= 教学 / 对话 =================
    * 教学目标（tut）与对话（dialogs）解耦：
    *   · tut 只管玩法进度（修虫 / 盖测试 / commit / 探路…），存在 tutFlags / tutStep，
@@ -1645,7 +1719,7 @@ window.WORLD = (() => {
     revert, snap, restore, pushCommit, doCommit, atCommitTile,
     tile, look, setTile, dyn, observed, brightness, memLeft, fogR, updateLight, solidAt, bugBlock, isPitAt, supportAt,
     spawn, removeBug, killBug, bugAt, adjacentBug, explode, die, inb, idx, keyOf,
-    stepPlayer, resolvePlayer, doLog, mutate, act1, fire, checkPr, jump,
+    stepPlayer, resolvePlayer, doLog, mutate, act1, fire, checkPr, jump, enterPhase2,
     bugs: () => BUGS, level: W => LEVELS[W.li], levels: () => LEVELS
   };
 })();
