@@ -148,7 +148,6 @@ window.WORLD = (() => {
     if (!inb(W, x, y)) return true;
     if (moverAt(W, x, y)) return true;
     if (b.kind === "heisen") return false;            // 海森堡虫穿墙
-    if (b.kind === "crawler" && b.attached) return false;
     const ch = tile(W, x, y);
     if (ch === "w") return false;
     const d = TILES.def(ch);
@@ -292,7 +291,7 @@ window.WORLD = (() => {
                 vx: 0, vy: 0, dir: 1, lastDx: 1, lastDy: 0,
                 grounded: false, coyote: 0, jumpBuf: 0, dropT: 0, landT: 0,
                 cast: null, dead: false, inv: 0, stun: 0, logCd: 0 },
-      bugs: [], movers: [], bands: [], leaks: [], ghosts: [], trail: [],
+      bugs: [], crawlers: [], movers: [], bands: [], leaks: [], ghosts: [], trail: [],
       tools: { test: (lv.tools && lv.tools.test) || 0 },
       commitLog: [], entropy: 0, reverted: 0, kills: 0, seenKinds: {},
       tick: 0, seed: opts.seed || (1234 + li * 77), rng: U.rngNew(opts.seed || (1234 + li * 77)),
@@ -351,8 +350,9 @@ window.WORLD = (() => {
     W.depOrder = (lv.pads || W.deps.map((_, i) => i)).slice();
     W.depNext = 0;
 
-    /* 虫子 */
+    /* 虫子；爬墙虫不建实体，记成天花板里的潜伏陷阱 */
     for (const s of (lv.bugs || [])) {
+      if (s.kind === "crawler") { W.crawlers.push({ x: s.at[0], y: s.at[1], range: s.range || 4 }); continue; }
       const b = spawn(W, s.kind, s.at[0], s.at[1]);
       if (b) {
         if (s.dir === "v") { b.dx = 0; b.dy = 1; } else if (s.dir === "h") { b.dx = 1; b.dy = 0; }
@@ -745,6 +745,7 @@ window.WORLD = (() => {
       bugs: (s.bugs || []).map(b => [b.kind, b.x, b.y, b.hp || 1, b.tested ? 1 : 0, b.attached ? 1 : 0, b.fly ? 1 : 0,
                                      sec(b.cd), sec(b.stun), sec(b.frozen), sec(b.jumpCd), sec(b.fuse),
                                      r2(b.sx != null ? b.sx : b.x), r2(b.sy != null ? b.sy : b.y), r2(b.vy || 0)]),
+      crawlers: (s.crawlers || []).map(c => [c.x, c.y, c.range]),
       layer: s.layer, mode: s.mode, gravity: s.gravity, layers: s.layers, dyn, flags,
       k: s.kills, e: s.entropy, rv: s.reverted, pr: s.prReady ? 1 : 0,
       depNext: s.depNext, idc: s.idc,
@@ -828,6 +829,7 @@ window.WORLD = (() => {
     /* 旧快照没有探针 / 对话字段。dialogDone 随快照恢复：commit 之后才读过的对话
      * 属于「未保存」，回档后回到触发点会从头重播；正在播的那句不恢复（curDialog 归 -1）。 */
     W.probes = W.probes || [];
+    W.crawlers = W.crawlers || [];
     W.lastProbe = W.lastProbe || null;
     W.dialogDone = W.dialogDone || {};
     W.curDialog = -1; W.talkLine = 0; W.tutArm = 0;
@@ -1313,7 +1315,7 @@ window.WORLD = (() => {
       }
       if (W.mode === "side") {
         const down = W.gravity > 0 ? 1 : -1;
-        const exempt = b.kind === "egg" || b.kind === "heisen" || (b.kind === "crawler" && b.attached);
+        const exempt = b.kind === "egg" || b.kind === "heisen";
         if (!exempt) {
           /* 竖直与玩家同套：重力积分 + 支撑沿判定。身体中心 = sy+0.5，支撑沿 = 中心±半高，
              踩稳时身体贴住支撑面（不陷进地里）。崖边无支撑连续下落，出地图摔死。 */
@@ -1347,7 +1349,7 @@ window.WORLD = (() => {
       if (b.sy < b.y) b.sy = Math.min(b.y, b.sy + glide);
       else if (b.sy > b.y) b.sy = Math.max(b.y, b.sy - glide);
     }
-    dropCrawlers(W);
+    triggerCrawlers(W);
 
     /* 移动代码块：默认隐形，console.log 扫到才显形（render.drawMovers 按 reveal 画）。
      * 不提前警告；真压死了往日志记一条，说明是哪块压的。 */
@@ -1467,51 +1469,22 @@ window.WORLD = (() => {
     checkPr(W);
   }
 
-  /** 爬墙虫的全部行为都在这里（bugs.js 的 ai 只是空壳）：
-   *   · attached：贴在天花板上等玩家从下面经过。判定用连续坐标，不再拿「玩家格中心」比
-   *     —— 以前玩家在平台上行、虫在平台面上，两者的格子 y 相同，条件 (p.y-b.y)*g > 0 永远为假，
-   *     所以它既不掉也不动，看起来就是一只焊死的虫子。
-   *   · 脱落：按重力方向一格一格掉，碰到地面 / 坑 / 地图边界就变成普通游荡虫，
-   *     恢复它本来该有的速度与方向（以前 dx/dy 留在 0，变成 walk 之后原地抽搐）。
-   *  · 俯视模式：spawn 就拒绝生成；中途 flipMode 到 top 时，由 flipMode 把现存的转成 walk。 */
-  function dropCrawlers(W) {
-    /* 旧快照可能存着「mid-flipMode 还没转掉的爬墙虫」；俯视里一律先转成游荡虫。 */
-    if (W.mode !== "side") { crawlersBecomeWalkers(W); return; }
-    const down = W.gravity > 0 ? 1 : -1;
+  /** 爬墙虫 = 藏进天花板方块里的伏击陷阱：开局不建实体，只记进 W.crawlers 潜伏列表，
+   *  渲染不画（藏在方块里）。玩家从下方经过才生成一只**随机**甲虫扑下来；
+   *  未触发时不在 W.bugs 里，CI 红光扫不到（天然免疫）。 */
+  function triggerCrawlers(W) {
+    if (W.mode !== "side") return;
     const px = W.player.x, py = W.player.y;
-    for (const b of W.bugs.slice()) {
-      if (b.kind !== "crawler") continue;
-      if (b.attached) {
-        const dx = Math.abs(px - (b.x + 0.5));
-        const dy = (py - (b.y + 0.5)) * W.gravity;      // >0 = 玩家在虫的下方
-        if (dx <= 0.85 && dy > 0 && dy <= (b.range || 4)) {
-          b.attached = false;
-          b.cd = Math.round(0.12 * STEP_HZ);
-          b.sx = b.x; b.sy = b.y;
-          sfx("alarm");
-          toast(W, "头顶上有东西掉下来了", "bad");
-        }
-        continue;
-      }
-      /* 脱落后下落交给连续物理（重力 + 支撑判定），这里只负责「落地变游荡虫」。
-         方向按玩家在哪边给，避免 dx=0 原地抽搐。 */
-      const ny = b.y + down;
-      if (!inb(W, b.x, ny) || bugSupport(W, b.x, ny) || isPitAt(W, b.x, ny)) {
-        b.kind = "walk"; b.attached = false;
-        b.cd = Math.round(BUGS.get("walk").speed * S);
-        b.dx = W.player.x < b.x + 0.5 ? -1 : 1; b.dy = 0;
-      }
-    }
-  }
-
-  /** 切到俯视时爬墙虫没有立足的「上」，统一转成游荡虫（不凭空消失，虫数不变）。 */
-  function crawlersBecomeWalkers(W) {
-    for (const b of W.bugs) {
-      if (b.kind !== "crawler") continue;
-      b.kind = "walk"; b.attached = false;
-      b.cd = Math.round(BUGS.get("walk").speed * S);
-      b.dx = b.dx || (U.rnd(W.rng) < 0.5 ? -1 : 1); b.dy = 0;
-      b.sx = b.x; b.sy = b.y;
+    for (let i = W.crawlers.length - 1; i >= 0; i--) {
+      const c = W.crawlers[i];
+      const dx = Math.abs(px - (c.x + 0.5));
+      const dy = (py - (c.y + 0.5)) * W.gravity;      // >0 = 玩家在陷阱下方
+      if (dx > 0.85 || dy <= 0 || dy > c.range) continue;
+      W.crawlers.splice(i, 1);
+      const pool = ["walk", "chase", "jumper"];
+      const kind = pool[U.rint(W.rng, pool.length)];
+      spawn(W, kind, c.x, c.y);
+      sfx("alarm"); toast(W, "头顶的方块里扑出一只「" + BUGS.get(kind).label + "」", "bad");
     }
   }
 

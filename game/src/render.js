@@ -902,18 +902,7 @@ window.RENDER = (() => {
                   breeder: "#3f8f6a", egg: "#cfd6dd", jumper: "#3fa0b0", heisen: "#c06ad0",
                   crawler: "#7a8f3f", timer: "#d9a13a", boss: "#5d3a2a" }[b.kind] || "#9c7b3f";
     const wig = Math.sin(time * 12 + b.id) * 0.12;
-    const hang = b.kind === "crawler" && b.attached;
     ctx.translate(px, py);
-    if (hang) {
-      /* 爬墙虫：从上一格的天花板吊下来，身体倒挂、轻轻晃 */
-      ctx.strokeStyle = "rgba(200,230,210,.42)";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(0, -TS * 0.55);
-      ctx.lineTo(0, -size * 0.4);
-      ctx.stroke();
-      ctx.rotate(Math.PI + Math.sin(time * 2 + b.id) * 0.06);
-    }
     if ((b.dx || 0) < 0) ctx.scale(-1, 1);
     if (b.kind === "egg") {
       ctx.fillStyle = col;
