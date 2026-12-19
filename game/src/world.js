@@ -34,8 +34,7 @@ window.WORLD = (() => {
   const BUG_HIT = 0.6;                // 甲虫致死盒边长（格中心内接盒）—— 致死判定不再拿整 1×1 格当碰撞体
   const JUMP_FLY_T = 6;               // 跳虫大跳飞行时长（tick）= 0.1 秒：不论多远都匀速直线准时到位；
                                       // 飞行只是动画，半路不撞人（isLethal 豁免），落定才恢复致死
-  const BUG_FALL = 1 / 8;             // 虫下落滑行速度（格/tick）：与 bugGravity 每 8 tick 掉一格的节奏一致，
-                                      // 身体连续匀速下坠，不再逐格瞬移；落地后同速补齐最后一截
+
   const GRAV = 40;                    // 格/秒²
   const RUN_SIDE = 5.0;               // 横版水平速度
   const RUN_TOP = 5.4;                // 俯视速度
@@ -408,7 +407,7 @@ window.WORLD = (() => {
       hp: k.hp || 1, tested: false, frozen: 0, stun: 0,
       dx: k.chase ? 0 : (x % 2 ? 1 : -1), dy: 0,
       attached: kind === "crawler", jumpCd: k.jump ? Math.round(k.jump * S) : null, fuse: k.fuse ? k.fuse * STEP_HZ : null,
-      justJumped: 0, fly: 0, range: null,
+      justJumped: 0, fly: 0, range: null, vy: 0,
       sx: x, sy: y, hx: x, hy: y      // 出生点：带 range 的巡逻虫围着它来回
     };
     if (kind === "crawler") { b.dx = 0; b.dy = 0; }
@@ -745,7 +744,7 @@ window.WORLD = (() => {
       tools: s.tools.test,
       bugs: (s.bugs || []).map(b => [b.kind, b.x, b.y, b.hp || 1, b.tested ? 1 : 0, b.attached ? 1 : 0, b.fly ? 1 : 0,
                                      sec(b.cd), sec(b.stun), sec(b.frozen), sec(b.jumpCd), sec(b.fuse),
-                                     r2(b.sx != null ? b.sx : b.x), r2(b.sy != null ? b.sy : b.y)]),
+                                     r2(b.sx != null ? b.sx : b.x), r2(b.sy != null ? b.sy : b.y), r2(b.vy || 0)]),
       layer: s.layer, mode: s.mode, gravity: s.gravity, layers: s.layers, dyn, flags,
       k: s.kills, e: s.entropy, rv: s.reverted, pr: s.prReady ? 1 : 0,
       depNext: s.depNext, idc: s.idc,
@@ -784,7 +783,7 @@ window.WORLD = (() => {
       b.frozen = (b.frozen || 0) * mul;
       b.stun = (b.stun || 0) * mul;
       b.justJumped = (b.justJumped || 0) * mul;
-      b.sx = b.x; b.sy = b.y;
+      b.sx = b.x; b.sy = b.y; b.vy = 0;
     }
     if (o.movers) for (const m of o.movers) {
       m.cd = (m.cd || 0) * mul;
@@ -1377,10 +1376,10 @@ window.WORLD = (() => {
      * 跳虫大跳例外：格子瞬移到位，身体沿原处→落点匀速直线飞，固定 JUMP_FLY_T tick（0.1 秒）到位。
      * 飞行只是动画（isLethal 豁免，半路不撞人），落定才恢复致死。
      * fly 是剩余 tick 数：每 tick 走「剩余距离 / 剩余 tick」，速度恒定、准时收尾。
-     * 横版下落：身体立刻进空气列（别留在崖边「卡进墙里」），竖直按 BUG_FALL 连续滑，
-     * 不再逐格瞬移；落地后同速补齐最后一截。
+     * 横版竖直与玩家同套连续物理：重力积分 + 脚下支撑判定，崖边无支撑就下落，
+     * 掉出边界摔死；水平仍是连续滑行。眩晕 / 冻结定在半路。
      * 步进节奏有 ±20% 抖动，滑行速度取标称值，前后差半格以内，肉眼无感。 */
-    for (const b of W.bugs) {
+    for (const b of W.bugs.slice()) {
       if (b.sx == null) { b.sx = b.x; b.sy = b.y; continue; }   // 旧档 / 回档过来的虫先落位
       if (b.stun > 0 || b.frozen > 0) continue;
       if (b.fly) {
@@ -1395,12 +1394,30 @@ window.WORLD = (() => {
       }
       if (W.mode === "side") {
         const down = W.gravity > 0 ? 1 : -1;
-        const below = b.y + down;
-        const falling = inb(W, b.x, below) && !bugSupport(W, b.x, below) && !isPitAt(W, b.x, below);
-        if (falling) b.sx = b.x;
-        if (falling || b.sy !== b.y) {
-          const d = b.y - b.sy;
-          b.sy += Math.sign(d) * Math.min(Math.abs(d), BUG_FALL);
+        const exempt = b.kind === "egg" || b.kind === "heisen" || (b.kind === "crawler" && b.attached);
+        if (!exempt) {
+          /* 竖直与玩家同套：重力积分 + 脚下支撑判定（同尺），崖边无支撑就连续下落，
+             掉进坑 / 掉出边界都照掉，出地图摔死。不再逐格 snap、不再悬在坑上。 */
+          const BH = BUG_HIT / 2;
+          const fy = Math.floor(b.sy + down * BH);
+          if (bugSupport(W, b.x, fy) && (b.vy || 0) * down >= 0) {
+            b.sy = down > 0 ? fy - BH : fy + 1 + BH;   // 踩住支撑沿
+            b.vy = 0;
+          } else {
+            b.vy = (b.vy || 0) + GRAV * down * DT;
+            if (down > 0) b.vy = Math.min(b.vy, MAX_FALL); else b.vy = Math.max(b.vy, -MAX_FALL);
+            b.sy += b.vy * DT;
+            b.sx = b.x;                                // 下落立刻进空气列，别卡墙
+          }
+          b.y = Math.floor(b.sy);
+          if (b.sy > W.h + 0.5 || b.sy < -0.5) {       // 掉出边界死亡（与玩家同）
+            note(W, "「" + BUGS.get(b.kind).label + "」掉出屎山摔没了");
+            removeBug(W, b); sfx("fall"); checkPr(W);
+            continue;
+          }
+          const glide = 1 / Math.max(1, (BUGS.get(b.kind).speed || 0) * S);
+          if (b.sx < b.x) b.sx = Math.min(b.x, b.sx + glide);
+          else if (b.sx > b.x) b.sx = Math.max(b.x, b.sx - glide);
           continue;
         }
       }
@@ -1411,7 +1428,6 @@ window.WORLD = (() => {
       else if (b.sy > b.y) b.sy = Math.max(b.y, b.sy - glide);
     }
     dropCrawlers(W);
-    bugGravity(W);
 
     /* 移动代码块：默认隐形，console.log 扫到才显形（render.drawMovers 按 reveal 画）。
      * 不提前警告；真压死了往日志记一条，说明是哪块压的。 */
@@ -1557,18 +1573,14 @@ window.WORLD = (() => {
         }
         continue;
       }
-      if (b.cd-- > 0) continue;
-      b.cd = Math.round(0.12 * STEP_HZ);
+      /* 脱落后下落交给连续物理（重力 + 支撑判定），这里只负责「落地变游荡虫」。
+         方向按玩家在哪边给，避免 dx=0 原地抽搐。 */
       const ny = b.y + down;
       if (!inb(W, b.x, ny) || bugSupport(W, b.x, ny) || isPitAt(W, b.x, ny)) {
-        /* 落地 / 落坑：变回游荡虫。方向按玩家在哪边给，避免 dx=0 原地抽搐。
-           身体不 snap：还差的那一截由滑行循环按 BUG_FALL 补齐，落地也是连续的。 */
         b.kind = "walk"; b.attached = false;
         b.cd = Math.round(BUGS.get("walk").speed * S);
         b.dx = W.player.x < b.x + 0.5 ? -1 : 1; b.dy = 0;
-        continue;
       }
-      b.y = ny;                                           // 格子掉一格；身体连续滑（同 bugGravity）
     }
   }
 
@@ -1580,23 +1592,6 @@ window.WORLD = (() => {
       b.cd = Math.round(BUGS.get("walk").speed * S);
       b.dx = b.dx || (U.rnd(W.rng) < 0.5 ? -1 : 1); b.dy = 0;
       b.sx = b.x; b.sy = b.y;
-    }
-  }
-
-  /** 横版里虫子也归重力管：卵、爬墙虫、海森堡虫例外；下面是坑就悬着（别把虫喂坑）。
-   *  晃停（stun）只是不爬，不豁免重力 —— 否则重力翻转时被晃停的虫会一直悬在半空。 */
-  function bugGravity(W) {
-    if (W.mode !== "side") return;
-    if (W.tick % 8 !== 0) return;                         // 保持原来的 8Hz 下落节奏，别变成 60 格/秒
-    const down = W.gravity > 0 ? 1 : -1;
-    for (const b of W.bugs) {
-      if (b.kind === "egg" || b.kind === "crawler" || b.kind === "heisen") continue;
-      if (b.frozen > 0) continue;
-      const ny = b.y + down;
-      if (!inb(W, b.x, ny)) continue;
-      if (bugSupport(W, b.x, ny) || isPitAt(W, b.x, ny)) continue;
-      if (bugAt(W, b.x, ny)) continue;
-      b.y = ny;                                           // 格子掉一格；身体由滑行循环按 BUG_FALL 连续滑下去
     }
   }
 
