@@ -8,8 +8,12 @@
  *   W.player                 玩家 {x,y}
  *   W.spawn(kind,x,y)        长一只新的
  *   W.observed(x,y)          这个格子此刻是否被「观测」（在光源圆内 / 灯下）
- *   W.move(b,dx,dy)          走一步
+ *   W.move(b,dx,dy)          走一步（横版里逆重力方向会被物理层拒绝）
+ *   W.mode / W.gravity       "top"|"side" / ±1；W.support(x,y) 与玩家同尺的支撑面
  *   W.toast / W.sfx / W.rng
+ *
+ * 横版行为约定：虫只水平移动，竖直方向交给 bugGravity（与玩家同一套支撑判定）。
+ * 巡逻虫（walk/legacy）在悬崖掉头；复现虫水平追人、够不着就等；跳虫瞬移落点必须有支撑。
  * ============================================================ */
 "use strict";
 
@@ -31,6 +35,16 @@ window.BUGS = (() => {
     if (b.hx == null) { b.hx = b.x; b.hy = b.y; }
     if (b.dx && Math.abs(b.x + b.dx - b.hx) > b.range) b.dx = -b.dx;
     if (b.dy && Math.abs(b.y + b.dy - b.hy) > b.range) b.dy = -b.dy;
+  }
+
+  /** 横版巡逻：只水平走，前方是悬崖（脚下无支撑）就掉头，别走出平台悬在半空。
+   *  撞墙 / 坑由 move 失败兜底掉头。支撑面与玩家同一把尺（W.support）。 */
+  function sidePatrol(W, b) {
+    b.dy = 0;
+    const dx = b.dx || 1;
+    const nx = b.x + dx;
+    if (!W.bugBlock(b, nx, b.y) && !W.support(nx, b.y + W.gravity)) b.dx = -dx;
+    if (!W.move(b, b.dx || 1, 0)) { b.dx = -(b.dx || 1); W.move(b, b.dx, 0); }
   }
 
   /* ---------------- 种类表 ---------------- */
@@ -57,6 +71,7 @@ window.BUGS = (() => {
         if (b.cd-- > 0) return;
         b.cd = stepCd(W, this);
         clampPatrol(b);
+        if (W.mode === "side") { sidePatrol(W, b); return; }
         if (!W.move(b, b.dx, b.dy)) { b.dx = -b.dx; b.dy = -b.dy; W.move(b, b.dx, b.dy); }
       }
     },
@@ -68,6 +83,17 @@ window.BUGS = (() => {
         b.cd = stepCd(W, this);
         const p = W.player;
         const d = Math.abs(p.x - b.x) + Math.abs(p.y - b.y);
+        if (W.mode === "side") {
+          /* 横版只水平追：够不着（玩家在高台上）就在下面等着，不原地上下弹跳。
+             悬崖不掉头 —— 它会跟着你跳下去，摔落由重力接管。 */
+          if (d > 9 || !W.observed(b.x, b.y)) {
+            if (!W.move(b, b.dx || 1, 0)) { b.dx = -(b.dx || 1); W.move(b, b.dx, 0); }
+            return;
+          }
+          const dx = Math.sign(p.x - b.x);
+          if (dx) W.move(b, dx, 0);
+          return;
+        }
         if (d > 9 || !W.observed(b.x, b.y)) {          // 看不见你时就原地瞎逛
           if (!W.move(b, b.dx, b.dy)) { b.dx = 1; b.dy = 0; W.move(b, 1, 0) || W.move(b, -1, 0) || W.move(b, 0, 1) || W.move(b, 0, -1); }
           return;
@@ -87,6 +113,7 @@ window.BUGS = (() => {
         if (b.cd-- > 0) return;
         b.cd = stepCd(W, this);
         clampPatrol(b);
+        if (W.mode === "side") { sidePatrol(W, b); return; }
         if (!W.move(b, b.dx, b.dy)) { b.dx = -b.dx; b.dy = -b.dy; W.move(b, b.dx, b.dy); }
       }
     },
@@ -120,13 +147,17 @@ window.BUGS = (() => {
           const p = W.player;
           for (const [dx, dy] of W.shuffle([[3, 0], [-3, 0], [0, 3], [0, -3], [2, 2], [-2, 2], [2, -2], [-2, -2], [1, 0], [-1, 0]])) {
             const tx = p.x + dx, ty = p.y + dy;
-            if (!W.bugBlock(b, tx, ty)) { W.place(b, tx, ty); W.sfx("glitch"); b.justJumped = Math.round(3 * S); return; }
+            if (W.bugBlock(b, tx, ty)) continue;
+            /* 横版落点必须有支撑：瞬移进半空再慢慢飘下来不像袭击，像事故 */
+            if (W.mode === "side" && !W.support(tx, ty + W.gravity)) continue;
+            W.place(b, tx, ty); W.sfx("glitch"); b.justJumped = Math.round(3 * S); return;
           }
         }
         if (b.justJumped > 0) { b.justJumped--; return; }
         if (b.cd-- > 0) return;
         b.cd = stepCd(W, this);
         const p = W.player, dx = Math.sign(p.x - b.x), dy = Math.sign(p.y - b.y);
+        if (W.mode === "side") { if (!W.move(b, dx, 0)) W.move(b, -dx, 0); return; }
         if (!W.move(b, dx, 0) && !W.move(b, 0, dy)) W.move(b, -dx, 0);
       }
     },
@@ -175,6 +206,7 @@ window.BUGS = (() => {
         b.cd = stepCd(W, this);
         const p = W.player;
         const dx = Math.sign(p.x - b.x), dy = Math.sign(p.y - b.y);
+        if (W.mode === "side") { if (dx) W.move(b, dx, 0); return; }
         if (!W.move(b, dx, 0)) W.move(b, 0, dy);
       }
     }

@@ -152,6 +152,11 @@ window.WORLD = (() => {
     const d = TILES.def(ch);
     return !!d.solid || !!d.pit || ch === "&";
   }
+  /** 虫的支撑面与玩家 groundCheck 同一把尺：实心墙 / 单杠 / 移动块 / 关着的门禁才算地板。
+   *  「.」这类装饰地板不算 —— 否则重力翻转后虫会落在装饰砖顶上，比玩家走的地面高一层，永远悬着。 */
+  function bugSupport(W, x, y) {
+    return solidAt(W, x, y) || tile(W, x, y) === "+";
+  }
   /** 玩家看到的样子（没被看穿时，假墙假地板会伪装成正常地块） */
   function look(W, x, y) {
     const ch = tile(W, x, y);
@@ -308,8 +313,10 @@ window.WORLD = (() => {
       /* 虫子只认识格子：给它一个中心格代理，免得 AI 拿浮点坐标去算邻格 */
       get player() { return { x: W.player.cx, y: W.player.cy }; },
       get gravity() { return W.gravity; },
+      get mode() { return W.mode; },
       tile: (x, y) => tile(W, x, y),
       bugBlock: (b, x, y) => bugBlock(W, b, x, y),
+      support: (x, y) => bugSupport(W, x, y),
       observed: (x, y) => observed(W, x, y),
       move: (b, dx, dy) => bugMove(W, b, dx, dy),
       place: (b, x, y) => { b.x = x; b.y = y; b.sx = x; b.sy = y; },   // 跳虫大跳：判定盒 snap 到落点，不拖着滑
@@ -431,6 +438,9 @@ window.WORLD = (() => {
   }
   function bugMove(W, b, dx, dy) {
     if (!dx && !dy) return false;
+    /* 横版里虫不能逆重力爬（复现虫原地弹跳、跳虫悬空都源于此）；海森堡虫是幽灵，豁免。
+       往下走照旧放行 —— 那等于加速下落，掉落实体由 bugGravity 兜底。 */
+    if (W.mode === "side" && dy === -W.gravity && b.kind !== "heisen") return false;
     const nx = b.x + dx, ny = b.y + dy;
     if (bugBlock(W, b, nx, ny)) return false;
     const other = bugAt(W, nx, ny);
@@ -1551,7 +1561,7 @@ window.WORLD = (() => {
       if (b.cd-- > 0) continue;
       b.cd = Math.round(0.12 * STEP_HZ);
       const ny = b.y + down;
-      if (!inb(W, b.x, ny) || solidAt(W, b.x, ny) || isPitAt(W, b.x, ny)) {
+      if (!inb(W, b.x, ny) || bugSupport(W, b.x, ny) || isPitAt(W, b.x, ny)) {
         /* 落地 / 落坑：变回游荡虫。方向按玩家在哪边给，避免 dx=0 原地抽搐。 */
         b.kind = "walk"; b.attached = false;
         b.cd = Math.round(BUGS.get("walk").speed * S);
@@ -1574,17 +1584,18 @@ window.WORLD = (() => {
     }
   }
 
-  /** 横版里虫子也归重力管：卵、爬墙虫、海森堡虫例外；下面是坑就悬着（别把虫喂坑） */
+  /** 横版里虫子也归重力管：卵、爬墙虫、海森堡虫例外；下面是坑就悬着（别把虫喂坑）。
+   *  晃停（stun）只是不爬，不豁免重力 —— 否则重力翻转时被晃停的虫会一直悬在半空。 */
   function bugGravity(W) {
     if (W.mode !== "side") return;
     if (W.tick % 8 !== 0) return;                         // 保持原来的 8Hz 下落节奏，别变成 60 格/秒
     const down = W.gravity > 0 ? 1 : -1;
     for (const b of W.bugs) {
       if (b.kind === "egg" || b.kind === "crawler" || b.kind === "heisen") continue;
-      if (b.frozen > 0 || b.stun > 0) continue;
+      if (b.frozen > 0) continue;
       const ny = b.y + down;
       if (!inb(W, b.x, ny)) continue;
-      if (supportAt(W, b.x, ny) || isPitAt(W, b.x, ny)) continue;
+      if (bugSupport(W, b.x, ny) || isPitAt(W, b.x, ny)) continue;
       if (bugAt(W, b.x, ny)) continue;
       b.y = ny; b.sy = ny;                                // 摔落 snap：判定盒跟着掉，别拖着滑
     }
