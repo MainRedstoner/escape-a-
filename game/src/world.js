@@ -32,6 +32,8 @@ window.WORLD = (() => {
    * 落位（出生 / 挤压 / 旧档迁移）用「格底 - P_S」，让箱子整个落在格内。 */
   const PW = 0.66, P_H = 0.12, P_S = 0.533;
   const BUG_HIT = 0.6;                // 甲虫致死盒边长（格中心内接盒）—— 致死判定不再拿整 1×1 格当碰撞体
+  const JUMP_FLY = 0.4;               // 跳虫大跳飞行速度（格/tick）：3 格约 0.13 秒的快速线性动画；
+                                      // 小于玩家箱宽 + 致死盒边长之和，逐 tick 推进不会穿过玩家
   const GRAV = 40;                    // 格/秒²
   const RUN_SIDE = 5.0;               // 横版水平速度
   const RUN_TOP = 5.4;                // 俯视速度
@@ -306,7 +308,7 @@ window.WORLD = (() => {
       support: (x, y) => bugSupport(W, x, y),
       observed: (x, y) => observed(W, x, y),
       move: (b, dx, dy) => bugMove(W, b, dx, dy),
-      place: (b, x, y) => { b.x = x; b.y = y; b.sx = x; b.sy = y; },   // 跳虫大跳：判定盒 snap 到落点，不拖着滑
+      place: (b, x, y) => { b.x = x; b.y = y; b.fly = 1; },   // 跳虫大跳：格子立刻到位，身体从原处快速直线飞过去（见滑行循环）
       remove: (b) => removeBug(W, b),
       spawn: (kind, x, y) => spawn(W, kind, x, y),
       explode: (x, y, r, why) => explode(W, x, y, r, why),
@@ -392,7 +394,7 @@ window.WORLD = (() => {
       hp: k.hp || 1, tested: false, frozen: 0, stun: 0,
       dx: k.chase ? 0 : (x % 2 ? 1 : -1), dy: 0,
       attached: kind === "crawler", jumpCd: k.jump ? Math.round(k.jump * S) : null, fuse: k.fuse ? k.fuse * STEP_HZ : null,
-      justJumped: 0, range: null,
+      justJumped: 0, fly: 0, range: null,
       sx: x, sy: y, hx: x, hy: y      // 出生点：带 range 的巡逻虫围着它来回
     };
     if (kind === "crawler") { b.dx = 0; b.dy = 0; }
@@ -727,7 +729,7 @@ window.WORLD = (() => {
     return JSON.stringify({
       p: [r2(s.player.x), r2(s.player.y), s.player.dir, s.player.lastDx, s.player.lastDy, s.player.cast ? 1 : 0],
       tools: s.tools.test,
-      bugs: (s.bugs || []).map(b => [b.kind, b.x, b.y, b.hp || 1, b.tested ? 1 : 0, b.attached ? 1 : 0,
+      bugs: (s.bugs || []).map(b => [b.kind, b.x, b.y, b.hp || 1, b.tested ? 1 : 0, b.attached ? 1 : 0, b.fly ? 1 : 0,
                                      sec(b.cd), sec(b.stun), sec(b.frozen), sec(b.jumpCd), sec(b.fuse),
                                      r2(b.sx != null ? b.sx : b.x), r2(b.sy != null ? b.sy : b.y)]),
       layer: s.layer, mode: s.mode, gravity: s.gravity, layers: s.layers, dyn, flags,
@@ -1357,12 +1359,19 @@ window.WORLD = (() => {
       try { k.ai ? k.ai.call(k, W.api, b) : null; } catch (e) { /* 单只虫抽风不该弄停世界 */ }
     }
     /* 甲虫的连续位置：每 tick 向格心匀速滑一段（渲染身体、致死判定、B 键红框共用它）。
-     * 眩晕 / 冻结当场停住 —— 丢 console 定住虫，它滑到哪儿就停在哪儿；
-     * 摔落 / 爬墙虫脱落 / 跳虫大跳 / rebase 在各自发生处直接 snap，不滑。
+     * 眩晕 / 冻结当场停住 —— 丢 console 定住虫，它滑到哪儿就停在哪儿（飞行中的跳虫也一样定在半路）；
+     * 摔落 / 爬墙虫脱落 / rebase 在各自发生处直接 snap，不滑。
+     * 跳虫大跳例外：格子瞬移到位，身体沿原处→落点快速直线飞（JUMP_FLY），致死盒跟着身体扫过路径。
      * 步进节奏有 ±20% 抖动，滑行速度取标称值，前后差半格以内，肉眼无感。 */
     for (const b of W.bugs) {
       if (b.sx == null) { b.sx = b.x; b.sy = b.y; continue; }   // 旧档 / 回档过来的虫先落位
       if (b.stun > 0 || b.frozen > 0) continue;
+      if (b.fly) {
+        const dx = b.x - b.sx, dy = b.y - b.sy, dist = Math.hypot(dx, dy);
+        if (dist <= JUMP_FLY) { b.sx = b.x; b.sy = b.y; b.fly = 0; }   // 到位：snap 齐格心，结束飞行
+        else { b.sx += dx / dist * JUMP_FLY; b.sy += dy / dist * JUMP_FLY; }
+        continue;
+      }
       const glide = 1 / Math.max(1, (BUGS.get(b.kind).speed || 0) * S);
       if (b.sx < b.x) b.sx = Math.min(b.x, b.sx + glide);
       else if (b.sx > b.x) b.sx = Math.max(b.x, b.sx - glide);
