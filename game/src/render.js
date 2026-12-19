@@ -499,34 +499,15 @@ window.RENDER = (() => {
     }
   }
 
-  /** 深坑：横版看到的是断口 + 纵深，不是俯视那套紫色旋涡 */
-  function sideChasm(W, x, y, px, py, n) {
-    ctx.fillStyle = "#020405";
-    ctx.fillRect(px, py, TS, TS);
+  /** 深坑（横版）= 地板上的缺口：留空，让岩层切面在这里自然断开，
+   *  不画俯视那种深色实心块 —— 身体层的坑标记只是空气，画成实心块看着像能站。
+   *  只铺一层淡淡的纵深渐变；断口边缘的阴影由相邻岩石的 sideRock 自动画。 */
+  function sideChasm(px, py) {
     const g = ctx.createLinearGradient(0, py, 0, py + TS);
-    g.addColorStop(0, "rgba(70,34,96,.30)");
-    g.addColorStop(0.45, "rgba(20,10,30,.12)");
-    g.addColorStop(1, "rgba(0,0,0,0)");
+    g.addColorStop(0, "rgba(30,16,44,.12)");
+    g.addColorStop(1, "rgba(8,4,14,.32)");
     ctx.fillStyle = g;
     ctx.fillRect(px, py, TS, TS);
-    /* 上沿的断口：上一格不是实心才画 */
-    if (!WORLD.solidAt(W, x, y - 1)) {
-      ctx.strokeStyle = "rgba(120,92,64,.7)"; ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(px, py + 4);
-      ctx.lineTo(px + TS * 0.32, py);
-      ctx.lineTo(px + TS * 0.62, py + 3);
-      ctx.lineTo(px + TS, py + 1);
-      ctx.stroke();
-    }
-    /* 纵深：两侧往下的暗线 */
-    ctx.strokeStyle = "rgba(80,60,100,.22)";
-    ctx.beginPath();
-    ctx.moveTo(px + 4, py + 4); ctx.lineTo(px + 10, py + TS);
-    ctx.moveTo(px + TS - 4, py + 2); ctx.lineTo(px + TS - 12, py + TS);
-    ctx.stroke();
-    ctx.fillStyle = "rgba(160,110,220,.10)";
-    ctx.fillRect(px + TS * 0.2, py + TS * 0.7, TS * 0.6, 1.5);
   }
 
   /** 单向平台：一根架在顶部的金属梁 + 吊索 */
@@ -618,7 +599,7 @@ window.RENDER = (() => {
         break;
       }
       case "_": break;
-      case "~": case "&": sideChasm(W, x, y, px, py, n); break;
+      case "~": case "&": sideChasm(px, py); break;
       case "+": sideOneway(W, x, y, px, py); break;
       case "l": sideStrip(px, py, n); sideLamp(px, py, n); break;
       case "@": {
@@ -637,11 +618,17 @@ window.RENDER = (() => {
       }
       case "P": case "!": sideStrip(px, py, n); break;
       case "x": {
+        /* 玻璃渣 = 坐在地板线上的一排朝上尖刺：横版是「踩上去扎死」，不是「掉进去」 */
         sideStrip(px, py, n);
-        ctx.fillStyle = "rgba(159,216,255,.75)";
+        const h = Math.max(3, Math.round(TS * 0.10)), base = py + TS - h;
+        ctx.fillStyle = "rgba(159,216,255,.8)";
         for (let i2 = 0; i2 < 4; i2++) {
-          const gx = px + TS * U.hash2(x + i2, y, 7), gy = py + TS - 10 + TS * 0.18 * U.hash2(x, y + i2, 11);
-          ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + 4, gy + 2); ctx.lineTo(gx + 1, gy + 5); ctx.closePath(); ctx.fill();
+          const sx = px + TS * (0.10 + i2 * 0.22), sw = TS * 0.16;
+          ctx.beginPath();
+          ctx.moveTo(sx, base);
+          ctx.lineTo(sx + sw / 2, base - TS * (0.26 + 0.08 * U.hash2(x + i2, y, 7)));
+          ctx.lineTo(sx + sw, base);
+          ctx.closePath(); ctx.fill();
         }
         break;
       }

@@ -34,6 +34,8 @@ window.WORLD = (() => {
   const BUG_HIT = 0.6;                // 甲虫致死盒边长（格中心内接盒）—— 致死判定不再拿整 1×1 格当碰撞体
   const JUMP_FLY_T = 6;               // 跳虫大跳飞行时长（tick）= 0.1 秒：不论多远都匀速直线准时到位；
                                       // 飞行只是动画，半路不撞人（isLethal 豁免），落定才恢复致死
+  const BUG_FALL = 1 / 8;             // 虫下落滑行速度（格/tick）：与 bugGravity 每 8 tick 掉一格的节奏一致，
+                                      // 身体连续匀速下坠，不再逐格瞬移；落地后同速补齐最后一截
   const GRAV = 40;                    // 格/秒²
   const RUN_SIDE = 5.0;               // 横版水平速度
   const RUN_TOP = 5.4;                // 俯视速度
@@ -1279,7 +1281,11 @@ window.WORLD = (() => {
     if (atCommitTile(W)) { flag(W, "nearCommit"); if (!W.tutFlags.sawCommit) { W.tutFlags.sawCommit = 1; note(W, "这里有个 -o- ：按 空格 落一个 commit"); } }
   }
 
-  /** 坑 / 尖刺 / 假地板：横版看脚有没有真的踩进去，俯视看中心格 */
+  /** 坑 / 尖刺 / 假地板：俯视看中心格；横版身体在标记行、脚踩下方岩层，两类陷阱分开判 ——
+   *  · 玻璃渣 / 假地板是「地面陷阱」：站在地面上（grounded）且身体格是它才死，跳过去安全；
+   *  · 深坑是「地板缺口」：脚真的掉进去（探入 > 0.3）才死，且只认无底坑格 ——
+   *    下方还是坑的是洞口标记（身体那一行），下方是实心的是浅坑 / 塌完的假坑，都不杀人，
+   *    跳坑时掠过标记行不会被误杀。 */
   function hazardCheck(W) {
     const p = W.player;
     if (W.mode === "top") {
@@ -1289,6 +1295,11 @@ window.WORLD = (() => {
       return true;
     }
     const down = W.gravity > 0 ? 1 : -1;
+    const body = tile(W, p.cx, p.cy);
+    if (p.grounded && (body === "x" || body === "&")) {
+      die(W, body === "&" ? "那是块假地板，下面是空的" : "踩在一地 undefined 上");
+      return true;
+    }
     const bot = p.y + down * P_S;                     // 判定沿 = 阴影下缘切线：影子悬进坑里也算数
     const fy = Math.floor(bot);
     const fx = Math.floor(p.x);
@@ -1296,8 +1307,9 @@ window.WORLD = (() => {
     if (!isPitAt(W, fx, fy)) return false;
     const depth = down > 0 ? bot - fy : (fy + 1) - bot;
     if (depth <= 0.30) return false;
-    const ch = tile(W, fx, fy);
-    die(W, ch === "&" ? "那是块假地板，下面是空的" : "掉进深坑（一个没人测过的接口）");
+    const ny = fy + down;
+    if (inb(W, fx, ny) && (isPitAt(W, fx, ny) || bugSupport(W, fx, ny))) return false;
+    die(W, tile(W, fx, fy) === "&" ? "那是块假地板，下面是空的" : "掉进深坑（一个没人测过的接口）");
     return true;
   }
 
@@ -1360,10 +1372,12 @@ window.WORLD = (() => {
     }
     /* 甲虫的连续位置：每 tick 向格心匀速滑一段（渲染身体、致死判定、B 键红框共用它）。
      * 眩晕 / 冻结当场停住 —— 丢 console 定住虫，它滑到哪儿就停在哪儿（飞行中的跳虫也一样定在半路）；
-     * 摔落 / 爬墙虫脱落 / rebase 在各自发生处直接 snap，不滑。
+     * rebase 在发生处直接 snap。
      * 跳虫大跳例外：格子瞬移到位，身体沿原处→落点匀速直线飞，固定 JUMP_FLY_T tick（0.1 秒）到位。
      * 飞行只是动画（isLethal 豁免，半路不撞人），落定才恢复致死。
      * fly 是剩余 tick 数：每 tick 走「剩余距离 / 剩余 tick」，速度恒定、准时收尾。
+     * 横版下落：身体立刻进空气列（别留在崖边「卡进墙里」），竖直按 BUG_FALL 连续滑，
+     * 不再逐格瞬移；落地后同速补齐最后一截。
      * 步进节奏有 ±20% 抖动，滑行速度取标称值，前后差半格以内，肉眼无感。 */
     for (const b of W.bugs) {
       if (b.sx == null) { b.sx = b.x; b.sy = b.y; continue; }   // 旧档 / 回档过来的虫先落位
@@ -1377,6 +1391,17 @@ window.WORLD = (() => {
           b.fly--;
         }
         continue;
+      }
+      if (W.mode === "side") {
+        const down = W.gravity > 0 ? 1 : -1;
+        const below = b.y + down;
+        const falling = inb(W, b.x, below) && !bugSupport(W, b.x, below) && !isPitAt(W, b.x, below);
+        if (falling) b.sx = b.x;
+        if (falling || b.sy !== b.y) {
+          const d = b.y - b.sy;
+          b.sy += Math.sign(d) * Math.min(Math.abs(d), BUG_FALL);
+          continue;
+        }
       }
       const glide = 1 / Math.max(1, (BUGS.get(b.kind).speed || 0) * S);
       if (b.sx < b.x) b.sx = Math.min(b.x, b.sx + glide);
@@ -1535,14 +1560,14 @@ window.WORLD = (() => {
       b.cd = Math.round(0.12 * STEP_HZ);
       const ny = b.y + down;
       if (!inb(W, b.x, ny) || bugSupport(W, b.x, ny) || isPitAt(W, b.x, ny)) {
-        /* 落地 / 落坑：变回游荡虫。方向按玩家在哪边给，避免 dx=0 原地抽搐。 */
+        /* 落地 / 落坑：变回游荡虫。方向按玩家在哪边给，避免 dx=0 原地抽搐。
+           身体不 snap：还差的那一截由滑行循环按 BUG_FALL 补齐，落地也是连续的。 */
         b.kind = "walk"; b.attached = false;
         b.cd = Math.round(BUGS.get("walk").speed * S);
         b.dx = W.player.x < b.x + 0.5 ? -1 : 1; b.dy = 0;
-        b.sx = b.x; b.sy = b.y;
         continue;
       }
-      b.y = ny; b.sy = ny;
+      b.y = ny;                                           // 格子掉一格；身体连续滑（同 bugGravity）
     }
   }
 
@@ -1570,7 +1595,7 @@ window.WORLD = (() => {
       if (!inb(W, b.x, ny)) continue;
       if (bugSupport(W, b.x, ny) || isPitAt(W, b.x, ny)) continue;
       if (bugAt(W, b.x, ny)) continue;
-      b.y = ny; b.sy = ny;                                // 摔落 snap：判定盒跟着掉，别拖着滑
+      b.y = ny;                                           // 格子掉一格；身体由滑行循环按 BUG_FALL 连续滑下去
     }
   }
 
