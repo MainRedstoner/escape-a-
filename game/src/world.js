@@ -1419,9 +1419,6 @@ window.WORLD = (() => {
           const hs = b.vy !== 0 ? Math.max(glide, 0.2) : glide;
           if (b.sx < b.x) b.sx = Math.min(b.x, b.sx + hs);
           else if (b.sx > b.x) b.sx = Math.max(b.x, b.sx - hs);
-          /* 水平 AABB 保护：身体不陷进实心（与玩家 moveX 同思路） */
-          const cy0 = Math.floor(b.sy + 0.5 - half);
-          if (b.sx + half > b.x + 1 && solidAt(W, b.x + 1, cy0)) b.sx = b.x + 1 - half;
           continue;
         }
       }
