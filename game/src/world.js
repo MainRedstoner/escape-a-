@@ -1396,18 +1396,17 @@ window.WORLD = (() => {
         const down = W.gravity > 0 ? 1 : -1;
         const exempt = b.kind === "egg" || b.kind === "heisen" || (b.kind === "crawler" && b.attached);
         if (!exempt) {
-          /* 竖直与玩家同套：重力积分 + 脚下支撑判定（同尺），崖边无支撑就连续下落，
-             掉进坑 / 掉出边界都照掉，出地图摔死。不再逐格 snap、不再悬在坑上。 */
-          const BH = BUG_HIT / 2;
-          const fy = Math.floor(b.sy + down * BH);
+          /* 竖直与玩家同套：重力积分 + 支撑沿判定。身体中心 = sy+0.5，支撑沿 = 中心±半高，
+             踩稳时身体贴住支撑面（不陷进地里）。崖边无支撑连续下落，出地图摔死。 */
+          const half = BUG_HIT / 2;
+          const fy = Math.floor(b.sy + 0.5 + down * half);
           if (bugSupport(W, b.x, fy) && (b.vy || 0) * down >= 0) {
-            b.sy = down > 0 ? fy - BH : fy + 1 + BH;   // 踩住支撑沿
+            b.sy = down > 0 ? fy - 0.5 - half : fy + 0.5 + half;   // 身体贴住支撑面
             b.vy = 0;
           } else {
             b.vy = (b.vy || 0) + GRAV * down * DT;
             if (down > 0) b.vy = Math.min(b.vy, MAX_FALL); else b.vy = Math.max(b.vy, -MAX_FALL);
             b.sy += b.vy * DT;
-            b.sx = b.x;                                // 下落立刻进空气列，别卡墙
           }
           b.y = Math.floor(b.sy);
           if (b.sy > W.h + 0.5 || b.sy < -0.5) {       // 掉出边界死亡（与玩家同）
@@ -1415,6 +1414,7 @@ window.WORLD = (() => {
             removeBug(W, b); sfx("fall"); checkPr(W);
             continue;
           }
+          /* 水平连续滑行：下落也不瞬移，保持线性（和玩家走出崖边一样） */
           const glide = 1 / Math.max(1, (BUGS.get(b.kind).speed || 0) * S);
           if (b.sx < b.x) b.sx = Math.min(b.x, b.sx + glide);
           else if (b.sx > b.x) b.sx = Math.max(b.x, b.sx - glide);
