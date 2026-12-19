@@ -223,6 +223,8 @@ window.BUGS = (() => {
   function isLethal(b) {
     const k = get(b.kind);
     if (b.kind === "egg") return false;
+    /* 大跳飞行（fly）只是动画：半路不撞人、B 键红框也不画，落定才恢复致死。 */
+    if (b.fly > 0) return false;
     /* 晃停（stun）只是让它不爬，不等于安全：贴上去照样撞死，
      * 所以教学才强调「停了也别松懈、隔着一格多按 H」。光照冻住（frozen）仍豁免。 */
     return !!k.lethal && !(b.frozen > 0);
