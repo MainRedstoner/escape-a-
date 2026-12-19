@@ -536,7 +536,7 @@ window.WORLD = (() => {
     const k = BUGS.get(bug.kind);
     if (k.needsTest && !bug.tested) {
       /* 教学关兜底：不盖测试直接删只会挨一句提示，不会真的分裂 ——
-         否则祖传虫一裂，教学步骤永远等不到 K，PR 门也永远不开。 */
+         保住「先盖测试再删」这一课。通关本身不受教学进度限制（PR 激活即可踩）。 */
       if (LEVELS[W.li].requireTut && W.tutStep < W.tut.length) {
         bug.stun = Math.max(bug.stun, Math.round(1.5 * STEP_HZ));
         sfx("fail");
@@ -1278,12 +1278,8 @@ window.WORLD = (() => {
     if (ch === "d") checkDep(W);
     if (ch === "!" ) { die(W, "404：那个 PR 门是画上去的"); return; }
     if (ch === "P") {
-      if (W.prReady) {
-        if (LEVELS[W.li].requireTut && W.tut.length && W.tutStep < W.tut.length) {
-          toast(W, "虫清完了，但教学还没走完 —— 门先记着，走完就能提交", "warn");
-          W.tutFlags.prWait = 1;
-        } else { win(W); return; }
-      }
+      /* 通关只看 PR 门是否激活（虫清零），教学没走完也不拦 */
+      if (W.prReady) { win(W); return; }
       if (W.pDeadly) { die(W, "PR 没解锁就提交 —— CI 当场把你挂了"); return; }
       toast(W, "PR 门还没解锁：还剩 " + W.bugs.length + " 只甲虫", "warn");
     }
@@ -1670,11 +1666,7 @@ window.WORLD = (() => {
     syncTut(W);
   }
   function runTut(W) {
-    if (W.tutStep >= W.tut.length) {
-      /* 教学走完时如果正站在 PR 门前等着，就直接放行，不用再踩一次 */
-      if (W.tutFlags.prWait && W.prReady && tile(W, W.player.cx, W.player.cy) === "P") win(W);
-      return;
-    }
+    if (W.tutStep >= W.tut.length) return;
     const st = W.tut[W.tutStep];
     if (st.wait) return;                      // 等玩家按空格确认（UI 调 tutAck / talkNext）
     if (tutDone(W, st)) { W.tutStep++; enterTutStep(W); syncTut(W); }
