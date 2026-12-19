@@ -1325,36 +1325,25 @@ window.RENDER = (() => {
    * 标志成形的一瞬间炸出大量彩色粒子 + 冲击波 + 白闪震屏，甲虫全灭。
    * 只在 W.snakes 存活时画；散场后随尾段淡出。 */
   let snakeBurstRef = null;
-  /* Python 标志的「半条蛇」折线（蓝，上半）；黄蛇是它绕中心旋转 180°。坐标是标志高度 L 的比例。 */
-  const LOGO_HALF = [
-    [-0.06, -0.44], [0.06, -0.50], [0.18, -0.44], [0.20, -0.30], [0.20, -0.12],
-    [0.14, -0.02], [0.02, 0.00], [-0.14, 0.00], [-0.20, 0.06], [-0.20, 0.18],
-    [-0.26, 0.26], [-0.38, 0.28]
-  ];
-  function logoSamples(rot) {
-    const pts = LOGO_HALF.map(([x, y]) => rot ? [-x, -y] : [x, y]);
-    const out = [];
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
-      for (let j = 0; j < 6; j++) { const t = j / 6; out.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]); }
-    }
-    out.push(pts[pts.length - 1]);
-    return out;
-  }
-  function drawLogoSnake(cx, cy, L, samples, reveal, color, shade, alpha) {
-    const n = Math.max(2, Math.floor(samples.length * reveal));
-    ctx.save(); ctx.globalAlpha = alpha;
-    for (let i = n - 1; i >= 0; i--) {
-      const [fx, fy] = samples[i];
-      const k = i / (samples.length - 1);                 // 0 头 → 1 尾
-      const r = L * (0.105 - 0.055 * k);
-      ctx.fillStyle = i % 4 === 0 ? shade : color;
-      ctx.beginPath(); ctx.arc(cx + fx * L, cy + fy * L, r, 0, Math.PI * 2); ctx.fill();
-    }
-    const [hx, hy] = samples[0];
-    const hxx = cx + hx * L, hyy = cy + hy * L;
-    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(hxx, hyy, L * 0.115, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(hxx + L * 0.035, hyy - L * 0.035, L * 0.035, 0, Math.PI * 2); ctx.fill();
+  /* Python 官方「two snakes」标志（simple-icons 路径，viewBox 16..48）：蓝上黄下、竖直互锁。
+     直接用 Path2D 画原路径（引擎画 octicon 也是这套），眼睛单独点白。 */
+  const PY_BLUE = "M31.885 16c-8.124 0-7.617 3.523-7.617 3.523l.01 3.65h7.752v1.095H21.197S16 23.678 16 31.876c0 8.196 4.537 7.906 4.537 7.906h2.708v-3.804s-.146-4.537 4.465-4.537h7.688s4.32.07 4.32-4.175v-7.019S40.374 16 31.885 16z";
+  const PY_YELLOW = "M32.115 47.833c8.124 0 7.617-3.523 7.617-3.523l-.01-3.65H31.97v-1.095h10.832S48 40.155 48 31.958c0-8.197-4.537-7.906-4.537-7.906h-2.708v3.803s.146 4.537-4.465 4.537h-7.688s-4.32-.07-4.32 4.175v7.019s-.656 4.247 7.833 4.247z";
+  const PY_EYES = [[27.61, 19.85], [36.39, 44.15]];
+  let pyBluePath = null, pyYellowPath = null;
+  function drawLogo(cx, cy, L, formK, alpha, glow) {
+    if (!pyBluePath) { pyBluePath = new Path2D(PY_BLUE); pyYellowPath = new Path2D(PY_YELLOW); }
+    const sc = (L / 32) * (0.72 + 0.28 * formK);   // 成形时由略小放大到足尺
+    const rot = (1 - formK) * 0.25;                // 缠绕收束的轻微转正
+    ctx.save();
+    ctx.globalAlpha = alpha * formK;
+    ctx.translate(cx, cy); ctx.rotate(rot); ctx.scale(sc, sc); ctx.translate(-32, -32);
+    if (glow > 0) { ctx.shadowColor = "#bfe3ff"; ctx.shadowBlur = 18 * glow; }
+    ctx.fillStyle = "#4aa3ff"; ctx.fill(pyBluePath);
+    ctx.fillStyle = "#ffd24a"; ctx.fill(pyYellowPath);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#ffffff";
+    for (const [ex, ey] of PY_EYES) { ctx.beginPath(); ctx.arc(ex, ey, 1.5, 0, Math.PI * 2); ctx.fill(); }
     ctx.restore();
   }
   function approachSnake(hx, y, dir, color, shade, alpha) {
@@ -1413,8 +1402,7 @@ window.RENDER = (() => {
         g.addColorStop(0, "#bfe3ff"); g.addColorStop(1, "rgba(120,180,255,0)");
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, L * 0.9, 0, Math.PI * 2); ctx.fill(); ctx.restore();
       }
-      drawLogoSnake(cx, cy, L, logoSamples(0), formK, "#4aa3ff", "#2a6fc0", alpha);  // 蓝上
-      drawLogoSnake(cx, cy, L, logoSamples(1), formK, "#ffd24a", "#c99a1e", alpha);  // 黄下
+      drawLogo(cx, cy, L, formK, alpha, glow);
     }
     /* 清场冲击波 */
     if (t >= killT && t < killT + 0.7) {

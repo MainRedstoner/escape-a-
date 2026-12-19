@@ -1007,7 +1007,7 @@ window.WORLD = (() => {
         sfx("glitch"); toast(W, a.text || "键盘被 AI 改了 —— 方向键和 WASD 一起转了，看清了再走", "bad"); break;
       case "unscramble": U.Input.unscramble(); W.flags.scrambled = 0; break;
       case "fakePr": W.fakePrs.push({ x: a.at[0], y: a.at[1] }); setTile(W, a.at[0], a.at[1], "!"); toast(W, "远处亮起一个 PR 门（顺路得有点可疑）", "warn"); break;
-      case "snakes": startSnakes(W); break;
+      case "snakes": startSnakes(W, a); break;
       default: break;
     }
   }
@@ -1554,15 +1554,17 @@ window.WORLD = (() => {
   /** 奖励关的蟒蛇清场：走到中间屏幕触发。一蓝一黄两条蟒蛇从左右两侧游向中央，
    *  缠绕成 Python 标志的竖直形状；成形的一瞬间秒杀全场甲虫并炸出大量特效。
    *  虫巢与玩家隔离，玩家全程安全。动画状态（W.snakes）进快照，回档可重放。 */
-  function startSnakes(W) {
+  function startSnakes(W, a) {
     if (W.snakes || !W.bugs.length) return;
+    a = a || {};
     W.snakes = {
       t: 0,
       formStart: Math.round(0.9 * STEP_HZ),   // 之前是两侧游近，之后开始缠绕成形
       killAt: Math.round(1.8 * STEP_HZ),      // 标志成形 = 清场瞬间
       dur: Math.round(3.2 * STEP_HZ),         // 之后标志停留发光，再淡出
-      cx: W.w / 2, cy: W.h * 0.6,             // 标志中心（玩家活动区中央）
-      size: Math.min(6, W.h * 0.42),          // 标志高度（格）
+      cx: a.at ? a.at[0] : W.w / 2,           // 标志中心（关卡数据指定，默认图中央）
+      cy: a.at ? a.at[1] : W.h * 0.3,
+      size: a.size || Math.min(6, W.h * 0.42),// 标志高度（格）
       done: false, burst: false
     };
     sfx("snake");
