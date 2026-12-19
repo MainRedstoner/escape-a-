@@ -1551,32 +1551,39 @@ window.WORLD = (() => {
     toast(W, good ? "依赖链全通 —— PR 把你送上一座干净的桥" : "依赖没踩通 —— PR 把你甩进了一座黑暗迷宫", good ? "good" : "bad");
   }
 
-  /** 奖励关的蟒蛇清场：桥中间触发，一黄一蓝两条蟒蛇扫过虫巢，秒杀所有甲虫。
+  /** 奖励关的蟒蛇清场：走到中间屏幕触发。一蓝一黄两条蟒蛇从左右两侧游向中央，
+   *  缠绕成 Python 标志的竖直形状；成形的一瞬间秒杀全场甲虫并炸出大量特效。
    *  虫巢与玩家隔离，玩家全程安全。动画状态（W.snakes）进快照，回档可重放。 */
   function startSnakes(W) {
     if (W.snakes || !W.bugs.length) return;
-    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-    for (const b of W.bugs) { x0 = Math.min(x0, b.x); x1 = Math.max(x1, b.x); y0 = Math.min(y0, b.y); y1 = Math.max(y1, b.y); }
-    W.snakes = { t: 0, dur: Math.round(2.0 * STEP_HZ), killAt: Math.round(1.3 * STEP_HZ),
-                 x0: x0 - 1.5, x1: x1 + 1.5, y: (y0 + y1) / 2, done: false };
+    W.snakes = {
+      t: 0,
+      formStart: Math.round(0.9 * STEP_HZ),   // 之前是两侧游近，之后开始缠绕成形
+      killAt: Math.round(1.8 * STEP_HZ),      // 标志成形 = 清场瞬间
+      dur: Math.round(3.2 * STEP_HZ),         // 之后标志停留发光，再淡出
+      cx: W.w / 2, cy: W.h * 0.6,             // 标志中心（玩家活动区中央）
+      size: Math.min(6, W.h * 0.42),          // 标志高度（格）
+      done: false, burst: false
+    };
     sfx("snake");
-    toast(W, "桥下窜出一黄一蓝两条蟒蛇 —— 它们朝虫巢去了！", "good");
+    toast(W, "一蓝一黄两条蟒蛇从两侧游了出来 —— 它们朝中央缠去！", "good");
     note(W, "蟒蛇清场");
   }
   function updateSnakes(W) {
     const s = W.snakes;
     if (!s) return;
     s.t++;
-    /* 蟒蛇扫过之处点亮虫巢，让玩家看清这场清场（光照走记忆窗口，扫完会自然暗回去） */
-    const k = Math.min(1, s.t / s.dur);
-    const hx = s.x0 + (s.x1 - s.x0) * k;
-    stampLight(W, hx + 0.5, s.y + 0.5, 3.6, 1);
-    stampLight(W, s.x0 + s.x1 - hx + 0.5, s.y + 0.5, 3.6, 1);
+    /* 照亮舞台和上方陈列室，让整场演出都看得见（光照走记忆窗口，散场自然暗回去） */
+    stampLight(W, s.cx, s.cy, 7, 1);
+    stampLight(W, W.w / 2, 2.5, 9, 1);
     if (!s.done && s.t >= s.killAt) {
-      s.done = true;
+      s.done = true; s.burst = true;          // burst 交给渲染层炸特效
       let n = 0;
-      for (const b of W.bugs.slice()) { removeBug(W, b); W.kills++; n++; }
-      if (n) { sfx("boom"); toast(W, "蟒蛇把甲虫全吞了（" + n + " 只）—— PR 解锁", "good"); note(W, "蟒蛇清场 " + n + " 只"); }
+      for (const b of W.bugs.slice()) {
+        stampLight(W, b.x + 0.5, b.y + 0.5, 2, 1);
+        removeBug(W, b); W.kills++; n++;
+      }
+      if (n) { sfx("boom"); toast(W, "蟒蛇缠成 Python 印，把甲虫全吞了（" + n + " 只）—— PR 解锁", "good"); note(W, "蟒蛇清场 " + n + " 只"); }
       checkPr(W);
       /* 万一玩家已经站在 PR 上等着：解锁当场就结算，不用退一步再踩 */
       if (W.prReady && tile(W, W.player.cx, W.player.cy) === "P") win(W);

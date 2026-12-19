@@ -85,6 +85,8 @@ window.RENDER = (() => {
     } else {
       tx = U.clamp(targetX, 0, maxX); ty = U.clamp(targetY, 0, maxY);
     }
+    /* 蟒蛇演出期间把相机锁到标志上，保证整场缠绕成形都在画面里 */
+    if (W.snakes) { tx = U.clamp(W.snakes.cx * TS - cx, 0, maxX); ty = U.clamp(W.snakes.cy * TS - cy, 0, maxY); }
     if (!cam.init) { cam.x = tx; cam.y = ty; cam.init = true; }
     const k = Math.min(1, dt * 7);
     cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
@@ -228,9 +230,10 @@ window.RENDER = (() => {
   function drawParticles() {
     for (const q of parts) {
       const a = Math.max(0, q.life / q.max);
-      ctx.globalAlpha = a * 0.45;
-      ctx.fillStyle = "#8b7a5a";
-      ctx.fillRect(q.x * TS, q.y * TS, q.s, q.s);
+      ctx.globalAlpha = a * (q.round ? 0.9 : 0.45);
+      ctx.fillStyle = q.c || "#8b7a5a";
+      if (q.round) { ctx.beginPath(); ctx.arc(q.x * TS, q.y * TS, q.s, 0, Math.PI * 2); ctx.fill(); }
+      else ctx.fillRect(q.x * TS, q.y * TS, q.s, q.s);
     }
     ctx.globalAlpha = 1;
   }
@@ -1318,54 +1321,114 @@ window.RENDER = (() => {
   }
 
   /* ---------------- 蟒蛇清场（第 4 关奖励关） ----------------
-   * 一黄一蓝两条蟒蛇从桥中间窜出，相向扫过虫巢。身体用一串渐细的圆叠出波浪，
-   * 头画眼睛和吐信。只在 W.snakes 存活时画；扫完（done）后随尾段淡出。 */
-  function drawSnakes(W) {
-    const s = W.snakes;
-    if (!s) return;
-    const k = Math.min(1, s.t / s.dur);
-    const tailTicks = 1.2 * WORLD.STEP_HZ;
-    const alpha = s.t > s.dur ? Math.max(0, 1 - (s.t - s.dur) / tailTicks) : 1;
-    if (alpha <= 0) return;
-    const span = s.x1 - s.x0;
-    snakeOne(W, s.x0 + span * k, s.y - 0.45, -1, "#ffd24a", "#c99a1e", alpha);  // 黄：向右扫，身体拖在左
-    snakeOne(W, s.x1 - span * k, s.y + 0.45, 1, "#4aa3ff", "#2a6fc0", alpha);   // 蓝：向左扫，身体拖在右
+   * 一蓝一黄两条蟒蛇从左右两侧游向中央，缠绕成 Python 标志（蓝上黄下、竖直互锁）；
+   * 标志成形的一瞬间炸出大量彩色粒子 + 冲击波 + 白闪震屏，甲虫全灭。
+   * 只在 W.snakes 存活时画；散场后随尾段淡出。 */
+  let snakeBurstRef = null;
+  /* Python 标志的「半条蛇」折线（蓝，上半）；黄蛇是它绕中心旋转 180°。坐标是标志高度 L 的比例。 */
+  const LOGO_HALF = [
+    [-0.06, -0.44], [0.06, -0.50], [0.18, -0.44], [0.20, -0.30], [0.20, -0.12],
+    [0.14, -0.02], [0.02, 0.00], [-0.14, 0.00], [-0.20, 0.06], [-0.20, 0.18],
+    [-0.26, 0.26], [-0.38, 0.28]
+  ];
+  function logoSamples(rot) {
+    const pts = LOGO_HALF.map(([x, y]) => rot ? [-x, -y] : [x, y]);
+    const out = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, y0] = pts[i], [x1, y1] = pts[i + 1];
+      for (let j = 0; j < 6; j++) { const t = j / 6; out.push([x0 + (x1 - x0) * t, y0 + (y1 - y0) * t]); }
+    }
+    out.push(pts[pts.length - 1]);
+    return out;
   }
-  function snakeOne(W, hx, y, backDir, color, shade, alpha) {
-    const segs = 16, segLen = 0.32, amp = 0.30, phase = time * 7;
-    const fd = -backDir;                       // 头的朝向（前进方向）
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    /* 身体：从尾到头叠圆，越靠近头越粗 */
+  function drawLogoSnake(cx, cy, L, samples, reveal, color, shade, alpha) {
+    const n = Math.max(2, Math.floor(samples.length * reveal));
+    ctx.save(); ctx.globalAlpha = alpha;
+    for (let i = n - 1; i >= 0; i--) {
+      const [fx, fy] = samples[i];
+      const k = i / (samples.length - 1);                 // 0 头 → 1 尾
+      const r = L * (0.105 - 0.055 * k);
+      ctx.fillStyle = i % 4 === 0 ? shade : color;
+      ctx.beginPath(); ctx.arc(cx + fx * L, cy + fy * L, r, 0, Math.PI * 2); ctx.fill();
+    }
+    const [hx, hy] = samples[0];
+    const hxx = cx + hx * L, hyy = cy + hy * L;
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(hxx, hyy, L * 0.115, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#ffffff"; ctx.beginPath(); ctx.arc(hxx + L * 0.035, hyy - L * 0.035, L * 0.035, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  function approachSnake(hx, y, dir, color, shade, alpha) {
+    const segs = 14, segLen = 0.34, amp = 0.28, phase = time * 8, back = -dir;
+    ctx.save(); ctx.globalAlpha = alpha;
     for (let i = segs; i >= 1; i--) {
-      const x = (hx + backDir * i * segLen) * TS;
+      const x = (hx + back * i * segLen) * TS;
       const yy = (y + Math.sin(phase + i * 0.55) * amp * (i / segs * 0.7 + 0.3)) * TS;
       const r = TS * 0.20 * (1 - i / segs * 0.72);
       ctx.fillStyle = i % 3 === 0 ? shade : color;
       ctx.beginPath(); ctx.arc(x, yy, r, 0, Math.PI * 2); ctx.fill();
     }
-    /* 头 */
     const hxx = hx * TS, hy = (y + Math.sin(phase) * amp * 0.3) * TS;
-    ctx.fillStyle = color;
-    ctx.beginPath(); ctx.ellipse(hxx, hy, TS * 0.24, TS * 0.18, 0, 0, Math.PI * 2); ctx.fill();
-    /* 眼 */
+    ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(hxx, hy, TS * 0.24, TS * 0.18, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#141414";
-    ctx.beginPath(); ctx.arc(hxx + fd * TS * 0.08, hy - TS * 0.07, TS * 0.045, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(hxx + fd * TS * 0.08, hy + TS * 0.07, TS * 0.045, 0, Math.PI * 2); ctx.fill();
-    /* 吐信 */
-    ctx.strokeStyle = "#ff5a5a"; ctx.lineWidth = 1.5; ctx.lineCap = "round";
-    const tx = hxx + fd * TS * 0.22;
-    ctx.beginPath();
-    ctx.moveTo(hxx + fd * TS * 0.18, hy); ctx.lineTo(tx + fd * TS * 0.10, hy);
-    ctx.moveTo(tx + fd * TS * 0.04, hy); ctx.lineTo(tx + fd * TS * 0.12, hy - 4);
-    ctx.moveTo(tx + fd * TS * 0.04, hy); ctx.lineTo(tx + fd * TS * 0.12, hy + 4);
-    ctx.stroke();
+    ctx.beginPath(); ctx.arc(hxx + dir * TS * 0.08, hy - TS * 0.06, TS * 0.04, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(hxx + dir * TS * 0.08, hy + TS * 0.06, TS * 0.04, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
+  }
+  function snakeBurst(W, s) {
+    const cols = ["#4aa3ff", "#ffd24a", "#ffffff", "#ffe9a0", "#7fc4ff"];
+    const emit = (cx, cy, n, spd) => {
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2, v = spd * (0.3 + Math.random() * 0.7);
+        parts.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1,
+                     life: 0.5 + Math.random() * 0.7, max: 1.2, s: 1.5 + Math.random() * 3.5,
+                     c: cols[i % cols.length], round: true });
+      }
+    };
+    emit(s.cx, s.cy, 90, 8);          // 标志处主爆
+    emit(W.w / 2, 2.5, 50, 6);        // 上方陈列室（甲虫死处）副爆
+    flash("white", 0.7); kick(10);
+  }
+  function drawSnakes(W) {
+    const s = W.snakes;
+    if (!s) return;
+    const HZ = WORLD.STEP_HZ, t = s.t / HZ;
+    const formStart = s.formStart / HZ, killT = s.killAt / HZ, fadeStart = s.dur / HZ;
+    const alpha = t > fadeStart ? Math.max(0, 1 - (t - fadeStart) / 1.2) : 1;
+    if (alpha <= 0) return;
+    const cx = s.cx * TS, cy = s.cy * TS, L = s.size * TS;
+    const formK = U.clamp((t - formStart) / (killT - formStart), 0, 1);
+    if (s.burst && snakeBurstRef !== s) { snakeBurstRef = s; snakeBurst(W, s); }
+    /* 两侧游近（成形时淡出） */
+    if (formK < 1) {
+      const k = U.clamp(t / formStart, 0, 1), e = k * k * (3 - 2 * k), a = (1 - formK) * alpha;
+      approachSnake(U.lerp(-1.5, s.cx, e), s.cy - 0.35, 1, "#4aa3ff", "#2a6fc0", a);   // 蓝从左
+      approachSnake(U.lerp(W.w + 1.5, s.cx, e), s.cy + 0.35, -1, "#ffd24a", "#c99a1e", a); // 黄从右
+    }
+    /* 缠绕成形 → 成形后发光脉动 */
+    if (formK > 0) {
+      const glow = t >= killT ? (0.5 + 0.5 * Math.sin((t - killT) * 6)) * alpha : 0;
+      if (glow > 0) {
+        ctx.save(); ctx.globalAlpha = glow * 0.25;
+        const g = ctx.createRadialGradient(cx, cy, L * 0.1, cx, cy, L * 0.9);
+        g.addColorStop(0, "#bfe3ff"); g.addColorStop(1, "rgba(120,180,255,0)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, L * 0.9, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+      }
+      drawLogoSnake(cx, cy, L, logoSamples(0), formK, "#4aa3ff", "#2a6fc0", alpha);  // 蓝上
+      drawLogoSnake(cx, cy, L, logoSamples(1), formK, "#ffd24a", "#c99a1e", alpha);  // 黄下
+    }
+    /* 清场冲击波 */
+    if (t >= killT && t < killT + 0.7) {
+      const rk = (t - killT) / 0.7;
+      ctx.save(); ctx.globalAlpha = (1 - rk) * 0.6 * alpha;
+      ctx.strokeStyle = "#bfe3ff"; ctx.lineWidth = 3 * (1 - rk) + 1;
+      ctx.beginPath(); ctx.arc(cx, cy, L * (0.2 + rk * 1.6), 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    }
   }
 
   function reset() {
     memoPlayerReset();
     parts.length = 0;
+    snakeBurstRef = null;
     landK = 0; prevGrounded = true;
     bgCache = null; bgSeed = -1;
   }
