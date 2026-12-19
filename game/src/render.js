@@ -1307,11 +1307,7 @@ window.RENDER = (() => {
       ctx.fillStyle = "#8effc8"; ctx.font = "bold 14px monospace"; ctx.textAlign = "left";
       ctx.fillText("键盘被改了：" + (W.flags.scrambled / WORLD.STEP_HZ).toFixed(1) + "s 后恢复", 12, 20);
     }
-    if (W.flags.rush > 0) {
-      ctx.fillStyle = "rgba(255,60,50,.1)"; ctx.fillRect(0, 0, view.w, view.h);
-      ctx.fillStyle = "#ff8a7a"; ctx.font = "bold 14px monospace"; ctx.textAlign = "right";
-      ctx.fillText("CI 红灯：甲虫狂暴中", view.w - 12, 20);
-    }
+
     if (W.player.dead) {
       ctx.fillStyle = "rgba(60,0,0,.45)"; ctx.fillRect(0, 0, view.w, view.h);
       ctx.fillStyle = "rgba(255,90,80,.85)";

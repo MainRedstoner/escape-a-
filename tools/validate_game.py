@@ -35,12 +35,9 @@ TILE_CHARS = set(" .#_+~\"&tsdbjwm gC!oPxXl") - {"X", " "}
 LEGAL = set(" .#_+~\"&tsdbjwmgC!oxPld") | {"@"}
 BUG_KINDS = {"docile", "walk", "chase", "legacy", "breeder", "egg", "jumper",
              "heisen", "crawler", "timer", "boss"}
-ACTS = {"msg", "spawn", "blackout", "fog", "rebase", "collapse", "pit", "wallGrow",
-        "layerSwap", "flipGravity", "flipMode", "scramble", "unscramble", "ci", "leak",
-        "ghost", "giveTests", "fakePr", "stash", "bugRush",
-        "revealAll", "kill", "sound", "win"}
-NEEDS_AT = {"pit", "fakePr", "ci", "leak"}   # spawn 可以不给 at（随机黑暗格）
-NEEDS_R = {"flipGravity"}
+ACTS = {"msg", "spawn", "blackout", "scramble", "unscramble", "fakePr"}
+NEEDS_AT = {"fakePr"}   # spawn 可以不给 at（随机黑暗格）
+NEEDS_R = set()
 RECUR_KINDS = {"legacy", "boss"}   # 没测试罩就删会复发的虫
 
 

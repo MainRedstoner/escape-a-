@@ -107,7 +107,7 @@ game/src/game.js      主循环 + 状态机 + 按键路由 + 存档接线 + BUGF
 `ea_bugfix_progress_backup`（"清空进度"前的旧档备份，标题页"恢复上次清空的进度"会把它换回来）；
 主线用的是 `ea_blob:` / `ea_save_` / `ea_endings`，两边互不影响，也不需要后端。
 `game/src/save.js` 里 `MAX_COMMITS = 3`：每关只有**最近三个** commit 会写盘，下次打开游戏从它们中间接着打。
-局内的 commit 数不受这个限制，被 `stash` 事件吃掉的那些只是回不去了。
+局内的 commit 数不受这个限制。
 
 ## 五、校验与调试
 

@@ -800,7 +800,6 @@ window.WORLD = (() => {
     if (o.flashes) for (const f of o.flashes) f.ticks = (f.ticks || 0) * mul;
     if (o.flags) {
       if (o.flags.scrambled) o.flags.scrambled *= mul;
-      if (o.flags.rush) o.flags.rush *= mul;
       if (o.flags.o2) o.flags.o2 *= sec;
     }
     if (o.ghosts) for (const g of o.ghosts) {
@@ -993,95 +992,16 @@ window.WORLD = (() => {
         if (a.r != null) W.cfg.r = Math.min(W.cfg.r, a.r);
         sfx("blackout"); toast(W, a.text || "GC 回收了你的缓存 —— 黑暗把记忆全吞了", "bad"); break;
       }
-      case "fog": W.cfg.r = Math.max(0, a.r); toast(W, a.text || "视野变了", "warn"); break;
-      case "rebase": {
-        const dx = a.dx || 1;
-        shiftLayer(W, W.layer, dx, a.edge || "#");
-        sfx("glitch"); toast(W, a.text || "rebase：地形整体往" + (dx > 0 ? "右" : "左") + "平移 " + Math.abs(dx) + " 格，边缘的代码掉了下去", "bad"); break;
-      }
-      case "collapse": {
-        let n = 0; const target = a.char || "t";
-        for (let y = 0; y < W.h; y++) for (let x = 0; x < W.w; x++) if (tile(W, x, y) === target) { collapseAt(W, x, y); n++; }
-        sfx("boom"); toast(W, a.text || ("所有 " + TILES.def(target).label + " 同时塌了（" + n + " 块）"), "bad"); break;
-      }
-      case "pit": {
-        for (let y = a.at[1]; y < a.at[1] + (a.h || 1); y++) for (let x = a.at[0]; x < a.at[0] + (a.w || 1); x++) if (inb(W, x, y)) collapseAt(W, x, y);
-        toast(W, a.text || "脚下少了一块", "bad"); break;
-      }
-      case "wallGrow": {
-        for (let i = 0; i < (a.n || 3); i++) { const s = randomDarkTile(W); if (s && tile(W, s.x, s.y) === ".") setTile(W, s.x, s.y, "#"); }
-        sfx("glitch"); toast(W, a.text || "屎山自己长厚了一点", "bad"); break;
-      }
-      case "flipGravity":
-        W.gravity = a.to === "up" ? -1 : 1;
-        W.player.vy = 0; W.player.grounded = false; W.player.coyote = 0;
-        resolvePlayer(W);
-        sfx("glitch"); toast(W, a.text || (W.gravity < 0 ? "重力反了：天花板才是地板" : "重力恢复正常"), "bad"); break;
-      case "flipMode": {
-        W.mode = a.to || (W.mode === "side" ? "top" : "side");
-        W.player.vy = 0; W.player.vx = 0; W.player.grounded = false; W.player.coyote = 0;
-        if (W.mode !== "side") crawlersBecomeWalkers(W);   // 爬墙虫只在横版存在
-        resolvePlayer(W);
-        sfx("glitch"); toast(W, a.text || "有人重构了坐标系：现在是「" + (W.mode === "side" ? "横版" : "俯视") + "」视角", "bad"); break;
-      }
       case "scramble":
         U.Input.scramble(a.kind || "swap"); W.flags.scrambled = (a.turns || 8) * STEP_HZ;
         sfx("glitch"); toast(W, a.text || "键盘被 AI 改了 —— 方向键和 WASD 一起转了，看清了再走", "bad"); break;
       case "unscramble": U.Input.unscramble(); W.flags.scrambled = 0; break;
-      case "ci": W.bands.push(mkBand({ at: a.at, dir: a.dir || "w", axis: a.axis, speed: a.speed || 0.5, onT: a.onT, offT: a.offT })); sfx("alarm"); toast(W, a.text || "CI 开始跑：那道红光会一路推平，包括虫子 —— 它每两秒熄一次，熄的时候踩过去没事", "bad"); break;
-      case "leak": W.leaks.push({ x: a.at[0], y: a.at[1], r: 0.5, rate: a.rate || 8, grow: a.grow || 1, cap: a.cap || null, ticks: 0, on: true }); toast(W, a.text || "泄漏开始扩散", "bad"); break;
-      case "ghost": {
-        W.flags.trailOn = true;
-        W.ghosts.push({ i: 0, x: W.player.x, y: W.player.y, lag: Math.round((a.lag || 5) * STEP_HZ), speed: a.speed || 1, on: true });
-        toast(W, a.text || "你的 git history 活了：一个「几秒前的你」正沿着老路追过来", "bad"); break;
-      }
-      case "giveTests": W.tools.test += a.n || 1; toast(W, "捡到 " + (a.n || 1) + " 份测试配额", "good"); break;
       case "fakePr": W.fakePrs.push({ x: a.at[0], y: a.at[1] }); setTile(W, a.at[0], a.at[1], "!"); toast(W, "远处亮起一个 PR 门（顺路得有点可疑）", "warn"); break;
-      case "stash": {
-        const i2 = Math.max(1, W.commitLog.length - 2);
-        if (W.commitLog[i2] && W.commitLog[i2].tag !== "init") { W.commitLog[i2].stashed = true; toast(W, "stash 掉了 " + W.commitLog[i2].hash + "：这个 commit 回不去了", "bad"); }
-        break;
-      }
-      case "bugRush":
-        for (const b of W.bugs) b.cd = 0;
-        W.flags.rush = (a.turns || 8) * STEP_HZ;
-        sfx("alarm"); toast(W, a.text || "红灯亮起，全部甲虫进入狂暴", "bad"); break;
-      case "revealAll":
-        for (let i = 0; i < W.reveal.length; i++) W.reveal[i] = Math.max(W.reveal[i], 4 * STEP_HZ);
-        toast(W, "跑了一遍静态分析：真假地块现形 4 秒", "good"); break;
-      case "kill": die(W, a.text || "剧情需要你死一次"); break;
-      case "sound": sfx(a.cue || "alarm"); break;
-      case "win": win(W); break;
       default: break;
     }
   }
 
-  /** 地图整体平移（rebase）：所有跟着格子走的东西都要一起挪，不然机关会错位 */
-  function shiftLayer(W, L, dx, edge) {
-    const rows = W.layers[L], w = W.w, h = W.h;
-    const nx = x => U.clamp(x + dx, 0, w - 1);
-    for (let y = 0; y < h; y++) {
-      const base = y * w;
-      if (dx > 0) for (let x = w - 1; x >= 0; x--) rows[base + x] = x - dx >= 0 ? rows[base + x - dx] : edge;
-      else for (let x = 0; x < w; x++) rows[base + x] = x - dx < w ? rows[base + x - dx] : edge;
-    }
-    W.player.x = U.clamp(W.player.x + dx, 0.5, w - 0.5);
-    syncCell(W.player);
-    for (const b of W.bugs) { b.x = nx(b.x); b.sx = b.x; b.sy = b.y; }   // rebase 整体挪，判定盒跟着 snap
-    for (const c of W.mapCommits) c.x = nx(c.x);
-    for (const p of W.prs) p.x = nx(p.x);
-    for (const p of W.fakePrs) p.x = nx(p.x);
-    for (const s of W.belts) s.x = nx(s.x);
-    for (const d of W.deps) d.x = nx(d.x);
-    for (const l of W.leaks) l.x = nx(l.x);
-    for (const m of W.movers) { m.x = nx(m.x); m.ox = nx(m.ox); }
-    for (const bd of W.bands) if (bd.axis === "x") bd.pos += dx;
-    W.dyn = {};
-    W.lamps = W.lamps.map(l => ({ x: nx(l.x), y: l.y, r: l.r }));
-    resolvePlayer(W);
-  }
-
-  /** 把玩家从墙里挤出来：切模式 / rebase 之后都靠它兜底 */
+  /** 把玩家从墙里挤出来：出生 / 异常落位时兜底 */
   function resolvePlayer(W) {
     const p = W.player;
     syncCell(p);
@@ -1344,7 +1264,6 @@ window.WORLD = (() => {
     if (p.inv > 0) p.inv -= DT;
     if (p.stun > 0) p.stun -= DT;
     if (W.flags.scrambled > 0) { W.flags.scrambled--; if (W.flags.scrambled <= 0) U.Input.unscramble(); }
-    if (W.flags.rush > 0) W.flags.rush--;
     for (let i = W.flashes.length - 1; i >= 0; i--) { if (--W.flashes[i].ticks <= 0) W.flashes.splice(i, 1); }
     for (let i = 0; i < W.reveal.length; i++) if (W.reveal[i] > 0) W.reveal[i]--;
 
