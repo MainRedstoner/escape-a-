@@ -499,17 +499,6 @@ window.RENDER = (() => {
     }
   }
 
-  /** 深坑（横版）= 地板上的缺口：留空，让岩层切面在这里自然断开，
-   *  不画俯视那种深色实心块 —— 身体层的坑标记只是空气，画成实心块看着像能站。
-   *  只铺一层淡淡的纵深渐变；断口边缘的阴影由相邻岩石的 sideRock 自动画。 */
-  function sideChasm(px, py) {
-    const g = ctx.createLinearGradient(0, py, 0, py + TS);
-    g.addColorStop(0, "rgba(30,16,44,.12)");
-    g.addColorStop(1, "rgba(8,4,14,.32)");
-    ctx.fillStyle = g;
-    ctx.fillRect(px, py, TS, TS);
-  }
-
   /** 单向平台：一根架在顶部的金属梁 + 吊索 */
   function sideOneway(W, x, y, px, py) {
     const h = Math.max(4, TS * 0.14);
@@ -599,7 +588,9 @@ window.RENDER = (() => {
         break;
       }
       case "_": break;
-      case "~": case "&": sideChasm(px, py); break;
+      /* 深坑 / 假地板（横版）= 空白：地板缺口就是「没有地板」，留空让岩层切面自然断开，
+         玩家直直掉下去、出地图才死；断口阴影由相邻岩石的 sideRock 自动画。 */
+      case "~": case "&": break;
       case "+": sideOneway(W, x, y, px, py); break;
       case "l": sideStrip(px, py, n); sideLamp(px, py, n); break;
       case "@": {
