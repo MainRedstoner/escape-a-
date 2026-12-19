@@ -110,6 +110,8 @@ window.UI = (() => {
     }
     /* 弹窗开着就把触屏按键层收起来（gf-touch 类在 touch.js 里打） */
     if (el.app) el.app.classList.toggle("gf-ui-open", !!which);
+    /* 结算 / 菜单等弹窗盖上来时退出演出样式（比如玩家刚好站在 PR 上、演出中直接过关） */
+    if (el.app && which) el.app.classList.remove("gf-cine");
     /* 有清空前的备份时，标题页才露出「恢复上次清空的进度」 */
     if (el["undo-wipe"]) el["undo-wipe"].style.display =
       (which === "m-title" && window.GSAVE && GSAVE.hasBackup()) ? "" : "none";
@@ -198,6 +200,8 @@ window.UI = (() => {
   /* ---------------- HUD ---------------- */
   function hud(W) {
     if (!el.lvl) return;
+    /* 双蛇回环演出时给 app 挂个标记：CSS 把飘字挪到舞台下面，别糊住 ∞ */
+    if (el.app) el.app.classList.toggle("gf-cine", !!(W && W.snakes));
     if (!W) {                       // 回标题：把上一关的战绩擦干净
       el.lvl.textContent = "—";
       el.bugs.textContent = "0"; el.bugs.className = "gf-val";

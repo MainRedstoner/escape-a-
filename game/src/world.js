@@ -584,10 +584,10 @@ window.WORLD = (() => {
     flag(W, "kill");
     checkPr(W);
   }
-  function checkPr(W) {
+  function checkPr(W, quiet) {
     if (W.bugs.length === 0 && !W.prReady) {
       W.prReady = true; sfx("unlock");
-      toast(W, "甲虫清零 —— PR 解锁，去踩亮着的 PR 门", "good");
+      if (!quiet) toast(W, "甲虫清零 —— PR 解锁，去踩亮着的 PR 门", "good");
       for (const pr of W.prs) note(W, "PR 门亮在 " + pr.x + "," + pr.y);
     }
   }
@@ -1124,8 +1124,9 @@ window.WORLD = (() => {
 
     /* 施法不再锁脚：边走边修（finishCast 按连续距离判成败），跳 / 下穿 / 快落也一样放行。
      * 速度来自 moveVec：键盘是八向满速，摇杆是万向 + 油门（模长越小走得越慢）。
-     * 对话框开着时整局禁操作：移动向量归零（动作键在 game.js 一并挡掉），读完才恢复。 */
-    const mv = talkNow(W) ? { x: 0, y: 0 } : I.moveVec();
+     * 对话框开着时整局禁操作：移动向量归零（动作键在 game.js 一并挡掉），读完才恢复。
+     * 双蛇回环演出也把脚定住：看完这 6 秒再走，演完不需要重新按键（moveVec 仍读着按住的方向）。 */
+    const mv = (talkNow(W) || W.snakes) ? { x: 0, y: 0 } : I.moveVec();
     const ix = mv.x, iy = top ? mv.y : 0;
     const ax = Math.abs(ix), ay = Math.abs(iy);
     if (ax > 0.2) p.dir = ix > 0 ? 1 : -1;
@@ -1211,7 +1212,7 @@ window.WORLD = (() => {
     if (ch === "P") {
       /* 通关只看 PR 门是否激活（虫清零），教学没走完也不拦 */
       if (W.prReady) {
-        /* 第 4 关：PR 不是终点，是传送门 —— 依赖踩对进蟒蛇奖励关，踩错进黑暗迷宫 */
+        /* 第 4 关：PR 不是终点，是传送门 —— 依赖踩对进双蛇回环奖励关，踩错进黑暗迷宫 */
         if (!W.phase && LEVELS[W.li].phase2) { enterPhase2(W); return; }
         win(W); return;
       }
@@ -1302,6 +1303,9 @@ window.WORLD = (() => {
     for (const b of W.bugs.slice()) {
       if (b.stun > 0) { b.stun--; continue; }
       if (b.frozen > 0) { b.frozen--; continue; }
+      /* good 相位是「陈列室」：甲虫从头到尾都当展品定在原地（也保证双蛇的进食轨迹贴得住）；
+         其它相位照旧。演出开始后也是同一句 continue。 */
+      if (W.snakes || W.phaseKind === "good") continue;
       const k = BUGS.get(b.kind);
       try { k.ai ? k.ai.call(k, W.api, b) : null; } catch (e) { /* 单只虫抽风不该弄停世界 */ }
     }
@@ -1525,7 +1529,7 @@ window.WORLD = (() => {
   }
 
   /* ================= 第 4 关 · 第二相位 =================
-   * PR 门把玩家传送到一张新图：依赖链踩通（depsDone）→ 奖励关（一座桥 + 蟒蛇清场）；
+   * PR 门把玩家传送到一张新图：依赖链踩通（depsDone）→ 奖励关（一座桥 + 双蛇回环）；
    * 没踩通 → 黑暗迷宫。跨相位保留击杀 / 熵 / 回档数 / 图鉴 / commit 历史 / RNG，
    * 地图 / 虫群 / 光照 / 事件 / 教学全换成新相位的。整份世界仍可 JSON 快照，回档照常。 */
   function enterPhase2(W) {
@@ -1546,51 +1550,171 @@ window.WORLD = (() => {
     W.flags.depsDone = depsDone;   // 记录「是怎么进来的」，快照 / 回档都带着
     W.fired = {};                  // 新相位的事件重新武装
     updateLight(W);
-    pushCommit(W, good ? "分支合并 · 依赖全通，蟒蛇开路" : "分支合并 · 依赖没通，掉进黑暗迷宫");
+    pushCommit(W, good ? "分支合并 · 依赖全通，双蛇回环" : "分支合并 · 依赖没通，掉进黑暗迷宫");
     if (W.onPhase) W.onPhase(W.phaseKind);
     toast(W, good ? "依赖链全通 —— PR 把你送上一座干净的桥" : "依赖没踩通 —— PR 把你甩进了一座黑暗迷宫", good ? "good" : "bad");
   }
 
-  /** 奖励关的蟒蛇清场：走到中间屏幕触发。一蓝一黄两条蟒蛇从左右两侧游向中央，
-   *  缠绕成 Python 标志的竖直形状；成形的一瞬间秒杀全场甲虫并炸出大量特效。
-   *  虫巢与玩家隔离，玩家全程安全。动画状态（W.snakes）进快照，回档可重放。 */
+  /* ================= 第 4 关 · 双蛇回环 =================
+   * 原创的双蛇演出：蓝蛇从左侧、金蛇从右侧游出来，沿一对镜像的 ∞ 轨迹各绕半圈，
+   * 一路把陈列室里的甲虫卷走，最后头尾相接拼成一个横置的 ∞。
+   * 这里只放轨迹几何、进食计划和时间线；具体怎么画在 render.js（共用 snakeShape 采样）。
+   * 动画状态全部是纯数据，进快照 / 回档后从原地接着演。 */
+
+  /** 两条蛇共用的 ∞ 轨迹：每份三条三阶贝塞尔（进场 + 上半环 / 下半环）。
+   *  k=0 蓝蛇从左边进场，k=1 金蛇是它关于中心的左右镜像。坐标是格。 */
+  function snakeCubics(s, k) {
+    const size = s.size, rx = size * 1.73, ry = size * 0.425;
+    const mir = k ? -1 : 1;
+    const rows = [
+      [[-rx - size * 0.70, ry * 0.96], [-rx - size * 0.45, ry * 1.06], [-rx - size * 0.16, ry * 1.04], [-rx, 0]],
+      [[-rx, 0], [-rx, -ry * 1.15], [-rx * 0.42, -ry * 1.15], [0, 0]],
+      [[0, 0], [rx * 0.42, ry * 1.15], [rx, ry * 1.15], [rx, 0]]
+    ];
+    return rows.map(seg => seg.map(p => [s.cx + mir * p[0], s.cy + p[1]]));
+  }
+
+  /** 把两条轨迹按弧长等距采样。返回 paths[0/1]（{x,y,tx,ty} 数组）、ds、total、
+   *  approach（进场段长度）和 half（单个 ∞ 半环的长度）。render.js 只读这份几何。 */
+  function snakeShape(s) {
+    const curves = [snakeCubics(s, 0), snakeCubics(s, 1)];
+    const rawAll = [];
+    let total = 0, approach = 0;
+    for (let k = 0; k < 2; k++) {
+      const raw = [];
+      let acc = 0, px = 0, py = 0, has = false;
+      for (let ci = 0; ci < curves[k].length; ci++) {
+        const c = curves[k][ci], steps = ci === 0 ? 40 : 68;
+        for (let j = ci === 0 ? 0 : 1; j <= steps; j++) {
+          const t = j / steps, u = 1 - t;
+          const x = u * u * u * c[0][0] + 3 * u * u * t * c[1][0] + 3 * u * t * t * c[2][0] + t * t * t * c[3][0];
+          const y = u * u * u * c[0][1] + 3 * u * u * t * c[1][1] + 3 * u * t * t * c[2][1] + t * t * t * c[3][1];
+          if (has) acc += Math.hypot(x - px, y - py);
+          has = true; px = x; py = y;
+          raw.push({ x, y, l: acc });
+        }
+        if (ci === 0) approach = acc;
+      }
+      total = acc; rawAll.push(raw);
+    }
+    const n = Math.max(96, Math.ceil(total / 0.11));
+    const ds = total / (n - 1);
+    const paths = [];
+    for (let k = 0; k < 2; k++) {
+      const raw = rawAll[k], arr = [];
+      let idx = 0;
+      for (let i = 0; i < n; i++) {
+        const target = i * ds;
+        while (idx < raw.length - 2 && raw[idx + 1].l < target) idx++;
+        const a = raw[idx], b = raw[idx + 1] || a;
+        const span = (b.l - a.l) || 1;
+        const f = U.clamp((target - a.l) / span, 0, 1);
+        arr.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f,
+                   tx: 1, ty: 0 });
+      }
+      for (let i = 0; i < n; i++) {
+        const a = arr[Math.max(0, i - 1)], b = arr[Math.min(n - 1, i + 1)];
+        const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+        arr[i].tx = dx / len; arr[i].ty = dy / len;
+      }
+      paths.push(arr);
+    }
+    return { paths, n, ds, total, approach, half: total - approach };
+  }
+
+  /** s.t → 蛇头走完全程的进度 0..1。起步与收束都用缓入缓出，冲进环里时最快。 */
+  function snakeProgress(s) {
+    const k = U.clamp(s.t / Math.max(1, s.travel), 0, 1);
+    return k * k * (3 - 2 * k);
+  }
+
+  /** 给这一场演出排「进食时刻」：取每只虫到两条轨迹上最近的点，
+   *  蛇头走到那个弧长时正好把它卷走。再拉开最小间距，免得同一 tick 连吞好几只。 */
+  function snakePlan(W, s) {
+    const sh = snakeShape(s), plan = [];
+    for (const b of W.bugs) {
+      const bx = (b.sx != null ? b.sx : b.x) + 0.5;
+      const by = (b.sy != null ? b.sy : b.y) + 0.5;
+      let bd = Infinity, bp = 1, bk = 0;
+      for (let k = 0; k < 2; k++) {
+        const arr = sh.paths[k];
+        for (let i = 0; i < arr.length; i++) {
+          const dx = arr[i].x - bx, dy = arr[i].y - by, d2 = dx * dx + dy * dy;
+          if (d2 < bd) { bd = d2; bp = i / (sh.n - 1); bk = k; }
+        }
+      }
+      plan.push({ id: b.id, p: bp, by: bk });
+    }
+    plan.sort((a, b) => a.p - b.p);
+    const gap = 0.028, hi = 0.955;
+    for (let i = plan.length - 1; i >= 0; i--) plan[i].p = Math.min(plan[i].p, hi - (plan.length - 1 - i) * gap);
+    for (let i = 0, prev = 0; i < plan.length; i++) { plan[i].p = Math.max(plan[i].p, prev + gap); prev = plan[i].p; }
+    return plan;
+  }
+
+  /** 奖励关的双蛇清场：走到中间屏幕触发。蛇边游边吃，最后首尾相接拼成 ∞ 时清场。 */
   function startSnakes(W, a) {
     if (W.snakes || !W.bugs.length) return;
     a = a || {};
-    W.snakes = {
+    const s = {
       t: 0,
-      formStart: Math.round(0.9 * STEP_HZ),   // 之前是两侧游近，之后开始缠绕成形
-      killAt: Math.round(1.8 * STEP_HZ),      // 标志成形 = 清场瞬间
-      dur: Math.round(3.2 * STEP_HZ),         // 之后标志停留发光，再淡出
-      cx: a.at ? a.at[0] : W.w / 2,           // 标志中心（关卡数据指定，默认图中央）
+      travel: Math.round(3.0 * STEP_HZ),     // 蛇头从边缘游完整条 ∞ 半环：约 3 秒
+      killAt: Math.round(3.0 * STEP_HZ),     // ∞ 首尾合拢 / 清场的一刻
+      dur: Math.round(5.4 * STEP_HZ),        // 成形后停在原地发光，之后开始淡出
+      fade: Math.round(0.9 * STEP_HZ),       // 淡出时长
+      cx: a.at ? a.at[0] : W.w / 2,
       cy: a.at ? a.at[1] : W.h * 0.3,
-      size: a.size || Math.min(6, W.h * 0.42),// 标志高度（格）
-      done: false, burst: false
+      size: a.size || Math.min(6, W.h * 0.42),
+      done: false, burst: false,
+      plan: [], eaten: 0,
+      popN: 0, popX: 0, popY: 0, popBy: 0, popKind: ""
     };
+    s.plan = snakePlan(W, s);
+    W.snakes = s;
     sfx("snake");
-    toast(W, "一蓝一黄两条蟒蛇从两侧游了出来 —— 它们朝中央缠去！", "good");
-    note(W, "蟒蛇清场");
+    toast(W, "屏幕亮了！一蓝一金两条蛇从两侧游了出来 —— 看它们把陈列室一卷而空！", "good");
+    note(W, "双蛇回环 · 开演");
   }
+
   function updateSnakes(W) {
     const s = W.snakes;
     if (!s) return;
     s.t++;
     /* 照亮舞台和上方陈列室，让整场演出都看得见（光照走记忆窗口，散场自然暗回去） */
     stampLight(W, s.cx, s.cy, 7, 1);
-    stampLight(W, W.w / 2, 2.5, 9, 1);
+    stampLight(W, W.w / 2, 2.5, 15, 1);      // 整个陈列室（含两端的甲虫）一起亮起来
+    if (!s.done) {
+      const p = snakeProgress(s);
+      /* 一轮最多卷走一只：每只都有自己的一口，进度条和计数也跟着一格一格掉 */
+      for (let i = 0; i < s.plan.length; i++) {
+        const it = s.plan[i];
+        if (it.eaten || it.p > p) continue;
+        it.eaten = true;
+        let b = null;
+        for (const q of W.bugs) if (q.id === it.id) { b = q; break; }
+        if (!b) continue;
+        s.popN++; s.popX = (b.sx != null ? b.sx : b.x) + 0.5;
+        s.popY = (b.sy != null ? b.sy : b.y) + 0.5; s.popBy = it.by; s.popKind = b.kind;
+        removeBug(W, b); W.kills++; s.eaten++;
+        break;
+      }
+    }
     if (!s.done && s.t >= s.killAt) {
-      s.done = true; s.burst = true;          // burst 交给渲染层炸特效
+      s.done = true; s.burst = true;         // burst 交给渲染层炸特效
       let n = 0;
       for (const b of W.bugs.slice()) {
         stampLight(W, b.x + 0.5, b.y + 0.5, 2, 1);
         removeBug(W, b); W.kills++; n++;
       }
-      if (n) { sfx("boom"); toast(W, "蟒蛇缠成 Python 印，把甲虫全吞了（" + n + " 只）—— PR 解锁", "good"); note(W, "蟒蛇清场 " + n + " 只"); }
-      checkPr(W);
+      s.eaten += n;
+      checkPr(W, true);
+      sfx("boom");
+      toast(W, "两条蛇首尾相接，绕成了一个 ∞ —— 把甲虫全卷走了（" + s.eaten + " 只），PR 解锁！", "good");
+      note(W, "双蛇回环 · 清场 " + s.eaten + " 只");
       /* 万一玩家已经站在 PR 上等着：解锁当场就结算，不用退一步再踩 */
       if (W.prReady && tile(W, W.player.cx, W.player.cy) === "P") win(W);
     }
-    if (s.t >= s.dur + Math.round(1.2 * STEP_HZ)) W.snakes = null;   // 收尾后清掉
+    if (s.t >= s.dur + s.fade) W.snakes = null;   // 收尾后清掉
   }
 
   /* ================= 教学 / 对话 =================
@@ -1729,6 +1853,7 @@ window.WORLD = (() => {
     tile, look, setTile, dyn, observed, brightness, memLeft, fogR, updateLight, solidAt, bugBlock, isPitAt, supportAt,
     spawn, removeBug, killBug, bugAt, adjacentBug, explode, die, inb, idx, keyOf,
     stepPlayer, resolvePlayer, doLog, mutate, act1, fire, checkPr, jump, enterPhase2,
+    snakeShape, snakeProgress,
     bugs: () => BUGS, level: W => LEVELS[W.li], levels: () => LEVELS
   };
 })();

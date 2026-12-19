@@ -55,6 +55,11 @@ window.RENDER = (() => {
     /* 地块尺寸：竖屏地图比屏幕矮时放大铺满高度，桌面宽屏按宽度定。 */
     const fitH = W.h ? Math.ceil(view.h / W.h) : 0;
     TS = U.clamp(Math.max(Math.floor(view.w / 24), fitH), 26, 56);
+    /* 双蛇回环：窄屏时把镜头拉远一档，让整个 ∞ 都进画面（世界坐标和进食轨迹不变） */
+    if (W.snakes) {
+      const need = (W.snakes.size * 3.5 + 1.5) * TS + 16;
+      if (need > view.w) TS = Math.max(12, TS * view.w / need);
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, view.w, view.h);
     ctx.fillStyle = "#05070a";
@@ -85,8 +90,14 @@ window.RENDER = (() => {
     } else {
       tx = U.clamp(targetX, 0, maxX); ty = U.clamp(targetY, 0, maxY);
     }
-    /* 蟒蛇演出期间把相机锁到标志上，保证整场缠绕成形都在画面里 */
-    if (W.snakes) { tx = U.clamp(W.snakes.cx * TS - cx, 0, maxX); ty = U.clamp(W.snakes.cy * TS - cy, 0, maxY); }
+    /* 双蛇回环演出期间把相机锁到环心，保证整场游动与成形都在画面里。
+     * 缩完镜头后地图可能比屏幕小，这时让它居中，不要贴着左上角。 */
+    if (W.snakes) {
+      tx = U.clamp(W.snakes.cx * TS - cx, 0, maxX);
+      ty = U.clamp(W.snakes.cy * TS - cy, 0, maxY);
+      if (W.w * TS < view.w) tx = (W.w * TS - view.w) / 2;
+      if (W.h * TS < view.h) ty = (W.h * TS - view.h) / 2;
+    }
     if (!cam.init) { cam.x = tx; cam.y = ty; cam.init = true; }
     const k = Math.min(1, dt * 7);
     cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
@@ -119,7 +130,7 @@ window.RENDER = (() => {
     drawProbes(W);                 // console.log：飞行体 + 落点 5×5 边界 + 爆点
     drawOverlayMarks(W);           // commit / PR：穿黑暗可见
     drawHeisen(W);                 // 海森堡虫：黑暗里显形 / 被观测卡住时实画
-    drawSnakes(W);                 // 蟒蛇清场：奖励关的演出，穿黑暗可见
+    drawSnakes(W);                 // 双蛇回环：奖励关的演出，穿黑暗可见
     drawPlayer(W, dt);             // 玩家在最上层（判定框 / 施法环也跟着在最上层）
     ctx.restore();
 
@@ -232,7 +243,10 @@ window.RENDER = (() => {
       const a = Math.max(0, q.life / q.max);
       ctx.globalAlpha = a * (q.round ? 0.9 : 0.45);
       ctx.fillStyle = q.c || "#8b7a5a";
-      if (q.round) { ctx.beginPath(); ctx.arc(q.x * TS, q.y * TS, q.s, 0, Math.PI * 2); ctx.fill(); }
+      if (q.shape === "diamond") {
+        ctx.save(); ctx.translate(q.x * TS, q.y * TS); ctx.rotate(q.rot || 0);
+        ctx.fillRect(-q.s, -q.s * 0.62, q.s * 2, q.s * 1.24); ctx.restore();
+      } else if (q.round) { ctx.beginPath(); ctx.arc(q.x * TS, q.y * TS, q.s, 0, Math.PI * 2); ctx.fill(); }
       else ctx.fillRect(q.x * TS, q.y * TS, q.s, q.s);
     }
     ctx.globalAlpha = 1;
@@ -1320,96 +1334,324 @@ window.RENDER = (() => {
     ctx.fillRect(0, 0, view.w, view.h);
   }
 
-  /* ---------------- 蟒蛇清场（第 4 关奖励关） ----------------
-   * 一蓝一黄两条蟒蛇从左右两侧游向中央，缠绕成 Python 标志（蓝上黄下、竖直互锁）；
-   * 标志成形的一瞬间炸出大量彩色粒子 + 冲击波 + 白闪震屏，甲虫全灭。
-   * 只在 W.snakes 存活时画；散场后随尾段淡出。 */
+  /* ---------------- 双蛇回环（第 4 关奖励关） ----------------
+   * 不是图标也不是贴图：每一帧都由两条蛇自己的中轴线现算。
+   * 蛇身是沿轨迹的变宽缎带，有鳞纹、高光和锋尾；头单独画，会看、会吐信。
+   * 轨迹（WORLD.snakeShape）和进食时刻（W.snakes.plan）来自 world.js，
+   * 这里只把它演出来。只在 W.snakes 存活时画。 */
+  const SERPENTS = [
+    { name: "蓝", edge: "#061a2b", base: "#2189e6", light: "#64d2ff", dark: "#0e4b8a",
+      mark: "#0a3560", gleam: "#c0f5ff", eye: "#ffd35c", pupil: "#0a1015",
+      tongue: "#ff7b83", glow: "#58c8ff" },
+    { name: "金", edge: "#291b06", base: "#f2a326", light: "#ffe889", dark: "#a25909",
+      mark: "#8a4b06", gleam: "#fff6c0", eye: "#60dcff", pupil: "#11100a",
+      tongue: "#ff7b83", glow: "#ffd45e" }
+  ];
+  let snakeGeoRef = null, snakeGeo = null;
   let snakeBurstRef = null;
-  /* Python 官方「two snakes」标志（simple-icons 路径，viewBox 16..48）：蓝上黄下、竖直互锁。
-     直接用 Path2D 画原路径（引擎画 octicon 也是这套），眼睛单独点白。 */
-  const PY_BLUE = "M31.885 16c-8.124 0-7.617 3.523-7.617 3.523l.01 3.65h7.752v1.095H21.197S16 23.678 16 31.876c0 8.196 4.537 7.906 4.537 7.906h2.708v-3.804s-.146-4.537 4.465-4.537h7.688s4.32.07 4.32-4.175v-7.019S40.374 16 31.885 16z";
-  const PY_YELLOW = "M32.115 47.833c8.124 0 7.617-3.523 7.617-3.523l-.01-3.65H31.97v-1.095h10.832S48 40.155 48 31.958c0-8.197-4.537-7.906-4.537-7.906h-2.708v3.803s.146 4.537-4.465 4.537h-7.688s-4.32-.07-4.32 4.175v7.019s-.656 4.247 7.833 4.247z";
-  const PY_EYES = [[27.61, 19.85], [36.39, 44.15]];
-  let pyBluePath = null, pyYellowPath = null;
-  function drawLogo(cx, cy, L, formK, alpha, glow) {
-    if (!pyBluePath) { pyBluePath = new Path2D(PY_BLUE); pyYellowPath = new Path2D(PY_YELLOW); }
-    const sc = (L / 32) * (0.72 + 0.28 * formK);   // 成形时由略小放大到足尺
-    const rot = (1 - formK) * 0.25;                // 缠绕收束的轻微转正
-    ctx.save();
-    ctx.globalAlpha = alpha * formK;
-    ctx.translate(cx, cy); ctx.rotate(rot); ctx.scale(sc, sc); ctx.translate(-32, -32);
-    if (glow > 0) { ctx.shadowColor = "#bfe3ff"; ctx.shadowBlur = 18 * glow; }
-    ctx.fillStyle = "#4aa3ff"; ctx.fill(pyBluePath);
-    ctx.fillStyle = "#ffd24a"; ctx.fill(pyYellowPath);
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = "#ffffff";
-    for (const [ex, ey] of PY_EYES) { ctx.beginPath(); ctx.arc(ex, ey, 1.5, 0, Math.PI * 2); ctx.fill(); }
-    ctx.restore();
+  let snakePopRef = null, snakePopSeen = 0;
+  let snakeEmitRef = null, snakeEmitSeen = -1;
+
+  function getSnakeGeo(s) {
+    if (snakeGeoRef !== s) { snakeGeoRef = s; snakeGeo = WORLD.snakeShape(s); }
+    return snakeGeo;
   }
-  function approachSnake(hx, y, dir, color, shade, alpha) {
-    const segs = 14, segLen = 0.34, amp = 0.28, phase = time * 8, back = -dir;
-    ctx.save(); ctx.globalAlpha = alpha;
-    for (let i = segs; i >= 1; i--) {
-      const x = (hx + back * i * segLen) * TS;
-      const yy = (y + Math.sin(phase + i * 0.55) * amp * (i / segs * 0.7 + 0.3)) * TS;
-      const r = TS * 0.20 * (1 - i / segs * 0.72);
-      ctx.fillStyle = i % 3 === 0 ? shade : color;
-      ctx.beginPath(); ctx.arc(x, yy, r, 0, Math.PI * 2); ctx.fill();
+
+  /** 由等距的轨迹点内插出弧长 sLen 处的位置与切向（格坐标）。 */
+  function snakeGeoAt(g, k, sLen) {
+    const f = U.clamp(sLen / g.ds, 0, g.n - 1);
+    const i = Math.min(g.n - 2, Math.floor(f)), ft = f - i;
+    const a = g.paths[k][i], b = g.paths[k][i + 1];
+    return { x: a.x + (b.x - a.x) * ft, y: a.y + (b.y - a.y) * ft,
+             tx: a.tx + (b.tx - a.tx) * ft, ty: a.ty + (b.ty - a.ty) * ft };
+  }
+
+  /** 沿轨迹取当前身体 [尾 → 头]。头部弧长 = p × 全弧长；
+   *  身体最多占一个 ∞ 半环（half），多余的进场段随尾巴收进环里后自然脱落。
+   *  游动时叠一层会走的横向波，p→1 时收干净 —— 最后一帧就是严丝合缝的 ∞。 */
+  function serpentBody(g, k, prog, T, size) {
+    const total = g.total, half = g.half;
+    const headS = prog * total;
+    const tailS = Math.max(0, headS - half);
+    const n = 132, arr = [];
+    if (headS - tailS < 0.04) return arr;
+    const maxHalf = size * 0.052;       // 格；下面乘 T 换成像素
+    const phase = k ? 1.7 : 0;
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1);
+      const sLen = tailS + (headS - tailS) * u;
+      const q = snakeGeoAt(g, k, sLen);
+      let tl = Math.hypot(q.tx, q.ty) || 1, tx = q.tx / tl, ty = q.ty / tl;
+      const wav = Math.pow(1 - prog, 1.35) * 0.20 * Math.min(1, u * 5);
+      const off = wav * Math.sin(sLen * 2.15 - time * 8.3 + phase);
+      let x = q.x - ty * off, y = q.y + tx * off;
+      let w = maxHalf * Math.pow(Math.min(1, u / 0.24), 0.72);
+      const neck = U.clamp((u - 0.86) / 0.14, 0, 1);
+      w *= 1 - 0.40 * neck * neck * (3 - 2 * neck);
+      arr.push({ x: x * T, y: y * T, tx, ty, hw: Math.max(0.4, w * T) });
     }
-    const hxx = hx * TS, hy = (y + Math.sin(phase) * amp * 0.3) * TS;
-    ctx.fillStyle = color; ctx.beginPath(); ctx.ellipse(hxx, hy, TS * 0.24, TS * 0.18, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#141414";
-    ctx.beginPath(); ctx.arc(hxx + dir * TS * 0.08, hy - TS * 0.06, TS * 0.04, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(hxx + dir * TS * 0.08, hy + TS * 0.06, TS * 0.04, 0, Math.PI * 2); ctx.fill();
+    /* 波浪位移之后重新取切向，免得宽度带在弯处打褶 */
+    for (let i = 0; i < n; i++) {
+      const a = arr[Math.max(0, i - 1)], b = arr[Math.min(n - 1, i + 1)];
+      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+      arr[i].tx = dx / len; arr[i].ty = dy / len;
+    }
+    return arr;
+  }
+
+  /** 把一串中心点（含半宽 hw）围成一条变宽缎带；grow 用来画描边/阴影。 */
+  function ribbonPath(pts, grow) {
+    const path = new Path2D(), n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const q = pts[i], w = Math.max(0.3, q.hw + grow);
+      const x = q.x - q.ty * w, y = q.y + q.tx * w;
+      if (i) path.lineTo(x, y); else path.moveTo(x, y);
+    }
+    for (let i = n - 1; i >= 0; i--) {
+      const q = pts[i], w = Math.max(0.3, q.hw + grow);
+      path.lineTo(q.x + q.ty * w, q.y - q.tx * w);
+    }
+    path.closePath();
+    return path;
+  }
+
+  function paintSerpent(pts, pal, alpha, glowK, seed, midY, spanY) {
+    const n = pts.length;
+    if (n < 3) return;
+    let maxHw = 0;
+    for (const q of pts) maxHw = Math.max(maxHw, q.hw);
+    const body = ribbonPath(pts, 0);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    /* 地面投影：比蛇身向右下压一点，让它离开石板 */
+    ctx.save(); ctx.translate(TS * 0.11, TS * 0.16);
+    ctx.fillStyle = "rgba(0,0,0,.40)"; ctx.fill(ribbonPath(pts, 2));
+    ctx.restore();
+    /* 成形后的辉光：先描一层亮色再盖身子，轮廓外自带一圈光 */
+    if (glowK > 0.01) {
+      ctx.save(); ctx.globalAlpha = alpha * glowK * 0.50;
+      ctx.strokeStyle = pal.glow; ctx.lineWidth = Math.max(2, TS * 0.11);
+      ctx.shadowColor = pal.glow; ctx.shadowBlur = TS * 0.55;
+      ctx.stroke(body); ctx.restore();
+    }
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    ctx.strokeStyle = pal.edge; ctx.lineWidth = Math.max(3, TS * 0.075); ctx.stroke(body);
+    /* 光从上方来：环的上面亮、下面暗，两条蛇用同一把竖直渐变才像一个整体 */
+    const gr = ctx.createLinearGradient(0, midY - spanY, 0, midY + spanY);
+    gr.addColorStop(0, pal.light); gr.addColorStop(0.32, pal.base);
+    gr.addColorStop(0.74, pal.dark); gr.addColorStop(1, pal.edge);
+    ctx.fillStyle = gr; ctx.fill(body);
+    /* 下面全裁在蛇身里：背脊高光 + 会呼吸的菱形鳞纹 */
+    ctx.save(); ctx.clip(body);
+    ctx.globalAlpha = alpha * 0.15; ctx.strokeStyle = pal.gleam;
+    ctx.lineWidth = maxHw * 0.55; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath();
+    for (let i = 0; i < n; i += 2) { const q = pts[i]; if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }
+    ctx.stroke();
+    const step = 6;
+    for (let i = Math.floor(step * 0.7); i < n - step; i += step) {
+      const q = pts[i], l = q.hw * 0.88, ww = q.hw * 0.58;
+      ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(Math.atan2(q.ty, q.tx));
+      ctx.beginPath(); ctx.moveTo(l, 0); ctx.lineTo(0, -ww); ctx.lineTo(-l, 0); ctx.lineTo(0, ww); ctx.closePath();
+      ctx.globalAlpha = alpha * 0.46; ctx.fillStyle = pal.mark; ctx.fill();
+      const glint = 0.5 + 0.5 * Math.sin(time * 3.8 + i * 0.7 + seed * 2.1);
+      ctx.globalAlpha = alpha * (0.12 + 0.24 * glint);
+      ctx.fillStyle = pal.gleam;
+      ctx.beginPath(); ctx.moveTo(l * 0.42, 0); ctx.lineTo(0, -ww * 0.42); ctx.lineTo(-l * 0.42, 0); ctx.lineTo(0, ww * 0.42); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+    /* 亮边收个口 */
+    ctx.globalAlpha = alpha * (0.22 + 0.22 * glowK);
+    ctx.strokeStyle = pal.gleam; ctx.lineWidth = Math.max(1.2, TS * 0.03); ctx.stroke(body);
     ctx.restore();
   }
+
+  function paintSnakeHead(q, pal, alpha, glowK, tongueK, seed, maxH, T) {
+    const hl = maxH * 1.36, hw = maxH * 1.04;
+    const hp = new Path2D();
+    hp.moveTo(-hl * 0.62, 0);
+    hp.bezierCurveTo(-hl * 0.66, -hw * 0.55, -hl * 0.42, -hw, -hl * 0.06, -hw);
+    hp.bezierCurveTo(hl * 0.28, -hw, hl * 0.58, -hw * 0.86, hl * 0.8, -hw * 0.5);
+    hp.quadraticCurveTo(hl * 1.02, -hw * 0.22, hl * 1.02, 0);
+    hp.quadraticCurveTo(hl * 1.02, hw * 0.22, hl * 0.8, hw * 0.5);
+    hp.bezierCurveTo(hl * 0.58, hw * 0.86, hl * 0.28, hw, -hl * 0.06, hw);
+    hp.bezierCurveTo(-hl * 0.42, hw, -hl * 0.66, hw * 0.55, -hl * 0.62, 0);
+    hp.closePath();
+    ctx.save();
+    ctx.translate(q.x, q.y); ctx.rotate(Math.atan2(q.ty, q.tx));
+    ctx.globalAlpha = alpha;
+    if (glowK > 0.01) {
+      ctx.save(); ctx.globalAlpha = alpha * glowK * 0.55;
+      ctx.shadowColor = pal.glow; ctx.shadowBlur = T * 0.55;
+      ctx.strokeStyle = pal.glow; ctx.lineWidth = Math.max(2, T * 0.09); ctx.stroke(hp);
+      ctx.restore();
+    }
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = pal.edge; ctx.lineWidth = Math.max(3, T * 0.07); ctx.stroke(hp);
+    const gr = ctx.createLinearGradient(0, -hw, 0, hw);
+    gr.addColorStop(0, pal.light); gr.addColorStop(0.36, pal.base);
+    gr.addColorStop(0.82, pal.dark); gr.addColorStop(1, pal.edge);
+    ctx.fillStyle = gr; ctx.fill(hp);
+    /* 额头鳞片 */
+    ctx.globalAlpha = alpha * 0.55; ctx.fillStyle = pal.mark;
+    ctx.beginPath(); ctx.moveTo(-hl * 0.28, 0); ctx.lineTo(-hl * 0.06, -hw * 0.28);
+    ctx.lineTo(hl * 0.25, 0); ctx.lineTo(-hl * 0.06, hw * 0.28); ctx.closePath(); ctx.fill();
+    /* 眼睛：外眶、虹膜、竖瞳、一点高光 */
+    const ex = hl * 0.15, ey = hw * 0.54, er = hw * 0.25;
+    for (const side of [-1, 1]) {
+      const yy = side * ey;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = pal.edge;
+      ctx.beginPath(); ctx.ellipse(ex, yy, er * 1.32, er * 1.4, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = pal.eye;
+      ctx.beginPath(); ctx.ellipse(ex, yy, er, er * 1.08, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = pal.pupil;
+      ctx.beginPath(); ctx.ellipse(ex + er * 0.08, yy, er * 0.27, er * 0.78, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,.9)";
+      ctx.beginPath(); ctx.arc(ex - er * 0.3, yy - er * 0.4, er * 0.27, 0, Math.PI * 2); ctx.fill();
+    }
+    /* 鼻孔 */
+    ctx.fillStyle = pal.pupil;
+    for (const side of [-1, 1]) {
+      ctx.beginPath(); ctx.ellipse(hl * 0.83, side * hw * 0.22,
+        Math.max(0.9, hw * 0.055), Math.max(0.7, hw * 0.045), 0, 0, Math.PI * 2); ctx.fill();
+    }
+    /* 分叉信子 */
+    if (tongueK > 0.03) {
+      const len = hl * (0.25 + 0.62 * tongueK), bx = hl * 0.93, mid = bx + len * 0.6, ee = bx + len;
+      ctx.strokeStyle = pal.tongue; ctx.lineWidth = Math.max(1.6, T * 0.045); ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(bx, 0); ctx.lineTo(mid, 0);
+      ctx.moveTo(mid, 0); ctx.lineTo(ee, -hw * 0.19);
+      ctx.moveTo(mid, 0); ctx.lineTo(ee, hw * 0.19);
+      ctx.stroke(); ctx.lineCap = "butt";
+    }
+    ctx.restore();
+  }
+
+  function snakePopBurst(x, y, by) {
+    const pal = SERPENTS[by || 0];
+    for (let i = 0; i < 15; i++) {
+      const a = Math.random() * Math.PI * 2, v = 1.1 + Math.random() * 3.1;
+      parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 0.6,
+                   life: 0.26 + Math.random() * 0.28, max: 0.54, s: 1.2 + Math.random() * 2.4,
+                   c: i % 3 === 0 ? "#ffffff" : (i % 3 === 1 ? pal.light : pal.glow),
+                   round: true, shape: i % 4 === 0 ? "diamond" : undefined, rot: Math.random() * Math.PI });
+    }
+  }
+
   function snakeBurst(W, s) {
-    const cols = ["#4aa3ff", "#ffd24a", "#ffffff", "#ffe9a0", "#7fc4ff"];
-    const emit = (cx, cy, n, spd) => {
+    const cols = [SERPENTS[0].light, SERPENTS[0].base, SERPENTS[1].light, SERPENTS[1].base, "#ffffff"];
+    const emit = (x, y, n, spd) => {
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2, v = spd * (0.3 + Math.random() * 0.7);
-        parts.push({ x: cx, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1,
+        parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1,
                      life: 0.5 + Math.random() * 0.7, max: 1.2, s: 1.5 + Math.random() * 3.5,
-                     c: cols[i % cols.length], round: true });
+                     c: cols[i % cols.length], round: true,
+                     shape: i % 3 === 0 ? "diamond" : undefined, rot: Math.random() * Math.PI });
       }
     };
-    emit(s.cx, s.cy, 90, 8);          // 标志处主爆
-    emit(W.w / 2, 2.5, 50, 6);        // 上方陈列室（甲虫死处）副爆
-    flash("white", 0.7); kick(10);
+    emit(s.cx, s.cy, 120, 9.5);       // ∞ 合拢处的主爆
+    for (let i = 0; i < 28; i++) {    // 沿 ∞ 轮廓飘一圈星屑
+      const a = i / 28 * Math.PI * 2;
+      parts.push({ x: s.cx + Math.cos(a) * s.size * 1.72, y: s.cy + Math.sin(a) * s.size * 0.46,
+                   vx: Math.cos(a) * (0.8 + Math.random() * 1.4), vy: Math.sin(a) * (0.8 + Math.random() * 1.4) - 0.7,
+                   life: 0.45 + Math.random() * 0.5, max: 0.95, s: 1.4 + Math.random() * 2.6,
+                   c: i % 4 === 0 ? "#ffffff" : (i % 2 ? SERPENTS[0].light : SERPENTS[1].light),
+                   round: true, shape: "diamond", rot: Math.random() * Math.PI });
+    }
+    flash("white", 0.55); kick(8);
   }
+
+  function drawSnakeSparkles(g, s, t, alpha) {
+    for (let k = 0; k < 2; k++) {
+      const col = SERPENTS[k];
+      for (let i = 0; i < 12; i++) {
+        const ph = (i / 12 + t * 0.045 + k * 0.03) % 1;
+        const idx = Math.min(g.n - 1, Math.floor((g.approach + ph * g.half) / g.ds));
+        const q = g.paths[k][idx];
+        const a = alpha * (0.35 + 0.35 * Math.sin(time * 4 + i * 1.7 + k));
+        if (a <= 0.02) continue;
+        const r = Math.max(1.1, TS * 0.03);
+        ctx.save(); ctx.globalAlpha = a; ctx.translate(q.x * TS, q.y * TS);
+        ctx.rotate(time * 0.8 + i);
+        ctx.fillStyle = col.gleam;
+        ctx.beginPath(); ctx.moveTo(r * 2, 0); ctx.lineTo(0, r * 0.8);
+        ctx.lineTo(-r * 2, 0); ctx.lineTo(0, -r * 0.8); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
   function drawSnakes(W) {
     const s = W.snakes;
     if (!s) return;
     const HZ = WORLD.STEP_HZ, t = s.t / HZ;
-    const formStart = s.formStart / HZ, killT = s.killAt / HZ, fadeStart = s.dur / HZ;
-    const alpha = t > fadeStart ? Math.max(0, 1 - (t - fadeStart) / 1.2) : 1;
+    const killT = s.killAt / HZ, fadeStart = s.dur / HZ;
+    const alpha = U.clamp(1 - (t - fadeStart) / (Math.max(1, s.fade) / HZ), 0, 1);
     if (alpha <= 0) return;
-    const cx = s.cx * TS, cy = s.cy * TS, L = s.size * TS;
-    const formK = U.clamp((t - formStart) / (killT - formStart), 0, 1);
+    const prog = WORLD.snakeProgress(s);
+    const g = getSnakeGeo(s);
+    const cx = s.cx * TS, cy = s.cy * TS, maxH = s.size * TS * 0.052;
+    const doneK = t >= killT;
+    const pulse = doneK ? 0.64 + 0.36 * Math.sin((t - killT) * 5.2) : 0;
     if (s.burst && snakeBurstRef !== s) { snakeBurstRef = s; snakeBurst(W, s); }
-    /* 两侧游近（成形时淡出） */
-    if (formK < 1) {
-      const k = U.clamp(t / formStart, 0, 1), e = k * k * (3 - 2 * k), a = (1 - formK) * alpha;
-      approachSnake(U.lerp(-1.5, s.cx, e), s.cy - 0.35, 1, "#4aa3ff", "#2a6fc0", a);   // 蓝从左
-      approachSnake(U.lerp(W.w + 1.5, s.cx, e), s.cy + 0.35, -1, "#ffd24a", "#c99a1e", a); // 黄从右
+    if (snakePopRef !== s) { snakePopRef = s; snakePopSeen = s.popN || 0; }
+    if ((s.popN || 0) > snakePopSeen) { snakePopSeen = s.popN; snakePopBurst(s.popX, s.popY, s.popBy || 0); }
+
+    /* 舞台底光：成形前是冷蓝，成形后蓝金呼吸；不遮住地面，只托一层氛围 */
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(1, 0.52);
+    const rr = s.size * TS * 1.72;
+    const aura = ctx.createRadialGradient(0, 0, 0, 0, 0, rr);
+    aura.addColorStop(0, doneK ? "rgba(120,210,255,.16)" : "rgba(76,150,235,.08)");
+    aura.addColorStop(doneK ? 0.62 : 0.55, doneK ? "rgba(255,200,90,.07)" : "rgba(76,150,235,.02)");
+    aura.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.globalAlpha = alpha; ctx.fillStyle = aura;
+    ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+
+    const bodies = [];
+    for (let k = 0; k < 2; k++) bodies[k] = serpentBody(g, k, prog, TS, s.size);
+    const order = [1, 0];             // 金在下、蓝在上，交叠处有层次
+    for (const k of order) paintSerpent(bodies[k], SERPENTS[k], alpha, doneK ? pulse : prog * prog * 0.22, k, cy, s.size * TS * 0.58);
+    for (const k of order) {
+      const pts = bodies[k]; if (pts.length < 2) continue;
+      const flick = 0.5 + 0.5 * Math.sin(time * 9.3 + k * 2.4);
+      const tk = doneK ? Math.max(0, flick - 0.55) * 0.45 : Math.max(0, flick - 0.22);
+      paintSnakeHead(pts[pts.length - 1], SERPENTS[k], alpha, doneK ? pulse : 0, tk, k, maxH, TS);
     }
-    /* 缠绕成形 → 成形后发光脉动 */
-    if (formK > 0) {
-      const glow = t >= killT ? (0.5 + 0.5 * Math.sin((t - killT) * 6)) * alpha : 0;
-      if (glow > 0) {
-        ctx.save(); ctx.globalAlpha = glow * 0.25;
-        const g = ctx.createRadialGradient(cx, cy, L * 0.1, cx, cy, L * 0.9);
-        g.addColorStop(0, "#bfe3ff"); g.addColorStop(1, "rgba(120,180,255,0)");
-        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, L * 0.9, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+
+    /* 游动时蛇头拖尾的小星屑（按 tick 去重，rAF 比 tick 密也不会喷成河） */
+    if (snakeEmitRef !== s) { snakeEmitRef = s; snakeEmitSeen = -1; }
+    if (!doneK && s.t !== snakeEmitSeen && s.t % 3 === 0) {
+      snakeEmitSeen = s.t;
+      for (let k = 0; k < 2; k++) {
+        const pts = bodies[k]; if (pts.length < 2) continue;
+        const h = pts[pts.length - 1], pal = SERPENTS[k];
+        parts.push({ x: h.x / TS, y: h.y / TS, vx: -h.tx * (0.5 + Math.random() * 0.8) + (Math.random() - 0.5) * 0.5,
+                     vy: -h.ty * (0.5 + Math.random() * 0.8) + (Math.random() - 0.5) * 0.5 - 0.3,
+                     life: 0.24 + Math.random() * 0.26, max: 0.5, s: 1.2 + Math.random() * 1.8,
+                     c: Math.random() < 0.35 ? "#ffffff" : pal.light, round: true,
+                     shape: Math.random() < 0.25 ? "diamond" : undefined, rot: Math.random() * Math.PI });
       }
-      drawLogo(cx, cy, L, formK, alpha, glow);
     }
-    /* 清场冲击波 */
-    if (t >= killT && t < killT + 0.7) {
-      const rk = (t - killT) / 0.7;
-      ctx.save(); ctx.globalAlpha = (1 - rk) * 0.6 * alpha;
-      ctx.strokeStyle = "#bfe3ff"; ctx.lineWidth = 3 * (1 - rk) + 1;
-      ctx.beginPath(); ctx.arc(cx, cy, L * (0.2 + rk * 1.6), 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+
+    /* 成形一刻：三圈横向 ∞ 涟漪（两色 + 白芯） */
+    if (doneK) {
+      const age = t - killT;
+      if (age < 1.15) {
+        for (let j = 0; j < 3; j++) {
+          const rk = (age - j * 0.07) / 1.0;
+          if (rk <= 0 || rk >= 1) continue;
+          ctx.save(); ctx.globalAlpha = Math.pow(1 - rk, 1.6) * alpha;
+          ctx.strokeStyle = j === 0 ? "#f3fbff" : (j === 1 ? SERPENTS[0].glow : SERPENTS[1].glow);
+          ctx.lineWidth = Math.max(1.2, TS * 0.075 * (1 - rk) + 1.2);
+          ctx.beginPath(); ctx.ellipse(cx, cy, TS * (1.5 + rk * 15.5) * 1.12, TS * (1.5 + rk * 15.5) * 0.61, 0, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
+      }
+      drawSnakeSparkles(g, s, t, alpha);
     }
   }
 
@@ -1417,6 +1659,9 @@ window.RENDER = (() => {
     memoPlayerReset();
     parts.length = 0;
     snakeBurstRef = null;
+    snakeGeoRef = null; snakeGeo = null;
+    snakePopRef = null; snakePopSeen = 0;
+    snakeEmitRef = null; snakeEmitSeen = -1;
     landK = 0; prevGrounded = true;
     bgCache = null; bgSeed = -1;
   }
