@@ -233,7 +233,7 @@ window.BUGS = (() => {
   /** 这只虫现在能不能被「修」掉 */
   function killable(b, observed) {
     const k = get(b.kind);
-    if (k.invisible && !(b.frozen > 0)) return { ok: false, why: "海森堡虫只有在被光照到卡住时才修得掉" };
+    if (k.invisible && !(b.frozen > 0) && !observed) return { ok: false, why: "海森堡虫只有在被光照到卡住时才修得掉" };
     if (b.stun > 0) return { ok: true };
     if (b.frozen > 0) return { ok: true };
     if (!observed) return { ok: false, why: "它不在光里，你连它在哪儿都不知道" };

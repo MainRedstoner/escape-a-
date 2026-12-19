@@ -826,8 +826,9 @@ window.RENDER = (() => {
   function drawHeisen(W) {
     for (const b of W.bugs) {
       if (!BUGS.get(b.kind).invisible) continue;
-      if (b.frozen > 0) { drawBug(W, b, 1); continue; }
-      if (WORLD.brightness(W, b.x, b.y) > 0) continue;   // 光里不显形
+      /* 被观测（光照到）即实画：frozen 刷新有一 tick 间隙，用 observed 补齐，避免光圈里闪断 */
+      if (b.frozen > 0 || WORLD.observed(W, b.x, b.y)) { drawBug(W, b, 1); continue; }
+      if (WORLD.brightness(W, b.x, b.y) > 0) continue;   // 光里没被观测不显形
       drawBug(W, b, 0.55 + 0.25 * Math.sin(time * 9));
     }
   }
