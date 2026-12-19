@@ -47,7 +47,6 @@ commit → 再用 log 探出 5×5 里的隐藏陷阱。
 **键位布局调试**：右上「布局」按钮（`?layout=1` 启动就进编辑模式；按钮本身也只在 `?debug=1` / `?layout=1` 时出现）——
 手机上直接拖动每个键 / 摇杆改位置、滑杆调大小，「保存 / 完成」写进 `localStorage` 的 `ea_bugfix_touchlayout`，
 「全部重置」回默认摆位；布局只是 UI 配置，不进世界快照、不碰主线存档。
-触屏模式下目标框挪到左上、日志挪到右上（`max-width: 900px` 收起日志）。
 
 **对话**：台词放在关卡的 `dialogs[]`（与教学目标 `tut[]` 解耦），每段声明触发点：
 `when:"start"` 开局，或 `at:[x,y]` 走到该格。底部弹出终端风对话框，左边是头像
@@ -91,7 +90,7 @@ game/src/bugs.js      甲虫种类表 + AI（ai(W,b) 只碰 W 给的窄接口）
 game/src/world.js     世界：建关 / 推进 tick / 照明记忆 / console.log 探针 / commit 快照 / 回档 / 教学对话
 game/src/levels.js    关卡数据（纯 ASCII 地图 + 机关 + 事件 + 对话），见文件头字段说明
 game/src/render.js    只负责画：俯视 / 横版两套地块、虫、光、探针、后期（闪白 / 抖屏）
-game/src/ui.js        只负责 DOM：HUD、目标、日志、九个弹窗、图鉴、对话框
+game/src/ui.js        只负责 DOM：HUD、九个弹窗、图鉴、对话框
 game/src/touch.js     触屏层：万向调速摇杆 + 虚拟按键 + 键位布局调试（检测到触屏才挂出来）
 game/src/game.js      主循环 + 状态机 + 按键路由 + 存档接线 + BUGFIX.mount()
 ```

@@ -288,14 +288,6 @@ window.RENDER = (() => {
         if (ch === "w") { ctx.strokeStyle = "rgba(255,220,120,.5)"; ctx.lineWidth = 2; ctx.strokeRect(px + 2, py + 2, TS - 4, TS - 4); }
         break;
       }
-      case "|": {
-        ctx.fillStyle = "#2a2418"; ctx.fillRect(px, py, TS, TS);
-        ctx.strokeStyle = "#c9a227"; ctx.lineWidth = 3; ctx.strokeRect(px + 3, py + 3, TS - 6, TS - 6);
-        ctx.fillStyle = "#c9a227"; ctx.font = "bold " + Math.floor(TS * 0.5) + "px monospace";
-        ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillText("T", px + TS / 2, py + TS / 2 + 1);
-        break;
-      }
       case "~": case "&": {
         ctx.fillStyle = "#020306"; ctx.fillRect(px, py, TS, TS);
         const abyss = ctx.createLinearGradient(0, py, 0, py + TS);
@@ -699,18 +691,6 @@ window.RENDER = (() => {
       }
       case "g": case "C": {
         sideStrip(px, py, n, ch === "C" ? "rgba(255,90,70,.7)" : "rgba(160,200,255,.6)");
-        break;
-      }
-      case "|": {
-        ctx.fillStyle = "#1a160c"; ctx.fillRect(px, py, TS, TS);
-        ctx.strokeStyle = "#c9a227"; ctx.lineWidth = 2;
-        ctx.strokeRect(px + 3, py + 3, TS - 6, TS - 6);
-        ctx.fillStyle = "rgba(201,162,39,.35)";
-        for (let k = 1; k < 4; k++) ctx.fillRect(px + 4, py + TS * (k / 4), TS - 8, 1.5);
-        ctx.fillStyle = "#e8c95a";
-        ctx.font = "bold " + Math.floor(TS * 0.34) + "px monospace";
-        ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillText("T", px + TS / 2, py + TS / 2);
         break;
       }
       default: sideStrip(px, py, n);

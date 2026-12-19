@@ -111,8 +111,6 @@ window.BUGFIX = (() => {
       }
       if (acc > STEP * 6) acc = 0;
       UI.hud(W);
-      UI.objective(W);
-      UI.log(W);
     }
     /* 对话框按 rAF 走（逐字），不进 world tick；非游玩状态直接收起来 */
     UI.dialog(state === "play" && W ? W : null, dt);
@@ -207,10 +205,9 @@ window.BUGFIX = (() => {
   const ctl = {
     firstLevel() { openBrief(0); },
     openTitle() {
-      W = null; state = "title"; UI.logReset();
+      W = null; state = "title";
       UI.hint(null);
-      UI.objective(null);         // 目标栏 / HUD 都跟着清，标题页不该看到上一关的战绩
-      UI.hud(null);
+      UI.hud(null);               // HUD 跟着清，标题页不该看到上一关的战绩
       try { GSFX.stopHum(); } catch (e) {}
       const p = GSAVE.load(), t = p.total;
       UI.show("m-title");
@@ -251,7 +248,6 @@ window.BUGFIX = (() => {
         else UI.end(GSAVE.load(), GSAVE.load().total);
       };
       playSec = 0; runDeaths = 0; acc = 0;
-      UI.logReset();
       if (saved.length) {
         WORLD.restore(W, saved[saved.length - 1].snap);
         /* 快照不再携带 commitLog（避免自我嵌套），这里把磁盘上的 commit 接回去 */
@@ -273,7 +269,7 @@ window.BUGFIX = (() => {
       UI.show(null);
       try { GSFX.startHum(); } catch (e) {}
       RENDER.reset();
-      UI.objective(W); UI.hud(W);
+      UI.hud(W);
     },
     restartLevel() {
       GSAVE.levelState(LEVELS[li].id).commits = [];
@@ -307,7 +303,7 @@ window.BUGFIX = (() => {
       const back = prevState || (W ? "play" : "title");
       state = back;
       UI.show(MODAL_OF[back] || null);
-      if (back === "play") { UI.hud(W); UI.objective(W); }
+      if (back === "play") UI.hud(W);
     },
     wipeProgress() {
       GSAVE.clearAll();
@@ -334,9 +330,8 @@ window.BUGFIX = (() => {
     if (WORLD.revert(W, n)) {
       state = "play";
       UI.show(null);
-      UI.logReset();
       RENDER.reset();
-      UI.objective(W); UI.hud(W);
+      UI.hud(W);
     }
   }
 

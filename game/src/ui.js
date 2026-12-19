@@ -11,7 +11,7 @@
 window.UI = (() => {
 
   const IDS = ["app", "stage", "canvas", "hud", "lvl", "bugs", "tests", "commits",
-               "reverts", "mode", "time", "toasts", "objective", "log", "hint",
+               "reverts", "mode", "time", "toasts", "hint",
                "talk", "talk-img", "talk-name", "talk-text", "talk-next",
                "m-title", "m-pick", "m-brief", "m-death", "m-win", "m-end", "m-codex", "m-menu", "m-revert",
                "start", "pick", "wipe", "undo-wipe", "levels", "pick-back", "pick-commits", "title-commits",
@@ -24,7 +24,6 @@ window.UI = (() => {
                "revert-commits", "revert-back"];
   const el = {};
   let G = null;                 // 控制器：game.js 提供的回调集合
-  let lastNote = 0;             // 日志渲染到第几条了
   let wipeArmed = 0;            // 清空进度的二次确认截止时间戳（0 = 未武装）
 
   /* ---------------- 对话 ---------------- */
@@ -220,67 +219,6 @@ window.UI = (() => {
     el.time.textContent = U.mmss(W.tick * WORLD.DT);
   }
 
-  /* ---------------- 目标 / 教学 ---------------- */
-  const KEYS = ["WASD", "Enter", "Esc", "空格", "方向键", "↑", "console.log"];
-  /** 把文本里的按键名包成 .gf-key（手写扫描，不用 lookbehind —— 老 WebView 不支持） */
-  function keyNodes(text, into) {
-    let buf = "", i = 0;
-    const isLetter = c => c >= "A" && c <= "Z";
-    while (i < text.length) {
-      let hit = 0;
-      for (const k of KEYS) if (text.startsWith(k, i)) { hit = k.length; break; }
-      if (!hit && isLetter(text[i]) && !isLetter(text[i - 1] || "") && !isLetter(text[i + 1] || "")) hit = 1;
-      if (hit) {
-        if (buf) { into.appendChild(document.createTextNode(buf)); buf = ""; }
-        const s = document.createElement("span");
-        s.className = "gf-key";
-        s.textContent = text.substr(i, hit);
-        into.appendChild(s);
-        i += hit;
-      } else { buf += text[i]; i++; }
-    }
-    if (buf) into.appendChild(document.createTextNode(buf));
-  }
-
-  function objective(W) {
-    const box = el.objective;
-    if (!box) return;
-    if (!W) { box.style.display = "none"; return; }
-    box.style.display = "";
-    box.textContent = "";
-    const t = WORLD.tutNow(W);
-    if (t) {
-      const h = document.createElement("span");
-      h.className = "gf-title";
-      h.textContent = "教学 · 第 " + (W.tutStep + 1) + " / " + W.tut.length + " 步";
-      box.appendChild(h);
-      const p = document.createElement("div");
-      keyNodes(t.text, p);
-      if (t.wait) { const b = document.createElement("b"); b.textContent = "（按 空格 继续）"; p.appendChild(b); }
-      box.appendChild(p);
-      return;
-    }
-    const h = document.createElement("span");
-    h.className = "gf-title";
-    h.textContent = "目标";
-    box.appendChild(h);
-    const lines = [];
-    if (W.bugs.length > 0) {
-      lines.push("还剩 " + W.bugs.length + " 只甲虫。贴上去按 H 修，祖传虫要先按 K 盖测试。");
-    } else {
-      lines.push(W.prReady ? "甲虫清零了 —— 去踩亮着的 PR 门过关。" : "继续清虫。");
-    }
-    if (WORLD.atCommitTile(W) && !isHeadHere(W)) lines.push("脚下就是 -o-：按 空格 落一个 commit。");
-    if (W.player.cast) lines.push("施法中…… 可以移动，别跑出 1.6 格。");
-    for (const s of lines) { const d = document.createElement("div"); keyNodes(s, d); box.appendChild(d); }
-  }
-  function isHeadHere(W) {
-    const last = W.commitLog[W.commitLog.length - 1];
-    const cx = last && last.cx != null ? last.cx : last ? Math.floor(last.x) : -1;
-    const cy = last && last.cy != null ? last.cy : last ? Math.floor(last.y) : -1;
-    return !!last && cx === W.player.cx && cy === W.player.cy && last.tag !== "init";
-  }
-
   /* ---------------- 飘字 ---------------- */
   function toast(text, tone) {
     const box = el.toasts;
@@ -292,30 +230,6 @@ window.UI = (() => {
     while (box.childNodes.length > 4) box.removeChild(box.firstChild);
     setTimeout(() => { if (d.parentNode) d.parentNode.removeChild(d); }, 4200);
   }
-
-  /* ---------------- 日志 ---------------- */
-  function log(W) {
-    const box = el.log;
-    if (!box || !W) return;
-    if (W.notes.length === lastNote && box.childNodes.length) return;
-    lastNote = W.notes.length;
-    box.textContent = "";
-    const MAX_LINES = 4;            // 默认只留最近 4 条，其余收成一行；否则第 5 关开场是一整墙字
-    const from = Math.max(0, W.notes.length - MAX_LINES);
-    for (let i = W.notes.length - 1; i >= from; i--) {
-      const d = document.createElement("div");
-      if (i === W.notes.length - 1) d.className = "gf-new";
-      d.textContent = U.mmss(W.notes[i].t) + "  " + W.notes[i].text;
-      box.appendChild(d);
-    }
-    if (from > 0) {
-      const d = document.createElement("div");
-      d.className = "gf-more";
-      d.textContent = "…另有 " + from + " 条";
-      box.appendChild(d);
-    }
-  }
-  function logReset() { lastNote = 0; if (el.log) el.log.textContent = ""; }
 
   /* ---------------- 选关 ---------------- */
   function renderLevels(levels, progress, cb) {
@@ -465,7 +379,7 @@ window.UI = (() => {
   }
   function pickProgress(text) { if (el["pick-commits"]) el["pick-commits"].textContent = text; }
 
-  return { init, show, hud, objective, toast, log, logReset, renderLevels, brief, briefLabel,
+  return { init, show, hud, toast, renderLevels, brief, briefLabel,
            commitRows, death, win, end, codex, progressLine, pickProgress, hint,
            dialog, dialogOpen, dialogSkip, dialogHide, el: () => el };
 })();

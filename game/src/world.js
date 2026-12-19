@@ -102,26 +102,15 @@ window.WORLD = (() => {
   function cellX1(p) { return Math.floor(p.x + PW / 2 - EPS); }
   function cellY0(W, p) { return Math.floor(yTop(W, p) + EPS); }
   function cellY1(W, p) { return Math.floor(yBot(W, p) - EPS); }
-  /** 玩家能不能站上去（横版支撑：实体格 + 单向平台） */
-  function standable(W, x, y) {
-    if (!inb(W, x, y)) return false;
-    if (moverAt(W, x, y)) return true;
-    const ch = tile(W, x, y);
-    if (ch === "|") return true;
-    if (ch === "+") return true;
-    return solidAt(W, x, y);
-  }
   function onewayAt(W, x, y) { return tile(W, x, y) === "+"; }
 
   /* ================= 阻挡判定 ================= */
   function moverAt(W, x, y) { for (const m of W.movers) if (m.x === x && m.y === y) return m; return null; }
-  function isDoorOpen(W, x, y) { const k = keyOf(W.layer, x, y); return !!(W.dyn[k] && W.dyn[k].open); }
   function solidAt(W, x, y) {
     if (!inb(W, x, y)) return true;
     if (moverAt(W, x, y)) return true;
     const ch = tile(W, x, y);
     if (ch === "@") return false;                    // 起点只是地板上的记号，不是墙
-    if (ch === "|") return !isDoorOpen(W, x, y);
     if (ch === "w") return false;                    // w 只是轨道，实体在 movers 里
     return !!TILES.def(ch).solid;
   }
@@ -134,7 +123,6 @@ window.WORLD = (() => {
     if (!inb(W, x, y)) return true;
     if (moverAt(W, x, y)) return true;
     const ch = tile(W, x, y);
-    if (ch === "|") return true;
     const d = TILES.def(ch);
     if (d.air) return false;                    // 空气踩不住
     if (d.solid || d.oneway) return true;
@@ -147,12 +135,11 @@ window.WORLD = (() => {
     if (b.kind === "heisen") return false;            // 海森堡虫穿墙
     if (b.kind === "crawler" && b.attached) return false;
     const ch = tile(W, x, y);
-    if (ch === "|") return !isDoorOpen(W, x, y);
     if (ch === "w") return false;
     const d = TILES.def(ch);
     return !!d.solid || !!d.pit || ch === "&";
   }
-  /** 虫的支撑面与玩家 groundCheck 同一把尺：实心墙 / 单杠 / 移动块 / 关着的门禁才算地板。
+  /** 虫的支撑面与玩家 groundCheck 同一把尺：实心墙 / 单杠 / 移动块才算地板。
    *  「.」这类装饰地板不算 —— 否则重力翻转后虫会落在装饰砖顶上，比玩家走的地面高一层，永远悬着。 */
   function bugSupport(W, x, y) {
     return solidAt(W, x, y) || tile(W, x, y) === "+";
@@ -289,7 +276,7 @@ window.WORLD = (() => {
       player: { x: st.x + 0.5, y: st.y + 1 - P_S, cx: st.x, cy: st.y,
                 vx: 0, vy: 0, dir: 1, lastDx: 1, lastDy: 0,
                 grounded: false, coyote: 0, jumpBuf: 0, dropT: 0, landT: 0,
-                cast: null, dead: false, inv: 0, stun: 0, logCd: 0, doorCd: 0 },
+                cast: null, dead: false, inv: 0, stun: 0, logCd: 0 },
       bugs: [], movers: [], bands: [], leaks: [], ghosts: [], trail: [],
       tools: { test: (lv.tools && lv.tools.test) || 0 },
       commitLog: [], entropy: 0, reverted: 0, kills: 0, seenKinds: {},
@@ -730,7 +717,7 @@ window.WORLD = (() => {
     const dyn = {};
     for (const k in s.dyn) {
       const d = s.dyn[k];
-      dyn[k] = [d.open ? 1 : 0, d.depHit ? 1 : 0, d.todoT != null ? 1 : 0, d.crumbleT != null ? 1 : 0];
+      dyn[k] = [d.depHit ? 1 : 0, d.todoT != null ? 1 : 0, d.crumbleT != null ? 1 : 0];
     }
     const flags = {};
     for (const k in s.flags) {
@@ -760,7 +747,7 @@ window.WORLD = (() => {
       p.x = (p.x || 0) + 0.5;
       p.y = (p.y || 0) + 1 - P_S;                   // 旧格坐标 → 连续坐标：让判定箱整个落在格内
       p.vx = 0; p.vy = 0; p.airUp = 0;
-      p.grounded = false; p.coyote = 0; p.jumpBuf = 0; p.dropT = 0; p.doorCd = 0;
+      p.grounded = false; p.coyote = 0; p.jumpBuf = 0; p.dropT = 0;
       p.logCd = (p.logCd || 0) * sec;
       p.inv = (p.inv || 0) * sec;
       p.stun = (p.stun || 0) * sec;
@@ -1040,15 +1027,6 @@ window.WORLD = (() => {
         if (W.commitLog[i2] && W.commitLog[i2].tag !== "init") { W.commitLog[i2].stashed = true; toast(W, "stash 掉了 " + W.commitLog[i2].hash + "：这个 commit 回不去了", "bad"); }
         break;
       }
-      case "cherryPick": {
-        const live = W.bugs.filter(b => b.kind !== "egg");
-        if (live.length) {
-          const b = live[U.rint(W.rng, live.length)];
-          const s = randomTileNear(W, W.player.cx, W.player.cy, 4, a.min || 3);
-          if (s) { b.x = s.x; b.y = s.y; sfx("glitch"); toast(W, "cherry-pick：一只「" + BUGS.get(b.kind).label + "」被摘到你附近", "bad"); }
-        }
-        break;
-      }
       case "bugRush":
         for (const b of W.bugs) b.cd = 0;
         W.flags.rush = (a.turns || 8) * STEP_HZ;
@@ -1056,7 +1034,6 @@ window.WORLD = (() => {
       case "revealAll":
         for (let i = 0; i < W.reveal.length; i++) W.reveal[i] = Math.max(W.reveal[i], 4 * STEP_HZ);
         toast(W, "跑了一遍静态分析：真假地块现形 4 秒", "good"); break;
-      case "openDoor": { const d = dyn(W, a.at[0], a.at[1]); d.open = true; toast(W, "有一扇门自己开了", "warn"); break; }
       case "kill": die(W, a.text || "剧情需要你死一次"); break;
       case "sound": sfx(a.cue || "alarm"); break;
       case "win": win(W); break;
@@ -1122,7 +1099,7 @@ window.WORLD = (() => {
     return null;
   }
 
-  /** 水平移动 + AABB 碰撞；撞门时顺手尝试开门 */
+  /** 水平移动 + AABB 碰撞 */
   function moveX(W, dx) {
     const p = W.player;
     if (!dx) return;
@@ -1132,14 +1109,12 @@ window.WORLD = (() => {
       const tx = Math.floor(p.x + PW / 2 - EPS);
       for (let ty = y0; ty <= y1; ty++) {
         if (!solidAt(W, tx, ty)) continue;
-        if (tile(W, tx, ty) === "|" && !isDoorOpen(W, tx, ty)) tryDoor(W, tx, ty);
         p.x = Math.min(p.x, tx - PW / 2 - EPS);
       }
     } else {
       const tx = Math.floor(p.x - PW / 2 + EPS);
       for (let ty = y0; ty <= y1; ty++) {
         if (!solidAt(W, tx, ty)) continue;
-        if (tile(W, tx, ty) === "|" && !isDoorOpen(W, tx, ty)) tryDoor(W, tx, ty);
         p.x = Math.max(p.x, tx + 1 + PW / 2 + EPS);
       }
     }
@@ -1324,22 +1299,6 @@ window.WORLD = (() => {
     return true;
   }
 
-  function tryDoor(W, x, y) {
-    const p = W.player;
-    if (p.doorCd > 0) return;
-    p.doorCd = 0.5;
-    if (W.tools.test > 0) {
-      W.tools.test--;
-      dyn(W, x, y).open = 1;
-      sfx("test");
-      toast(W, "拿 1 份测试换开了一道门禁（剩 " + W.tools.test + " 份）", "good");
-      flag(W, "door");
-    } else {
-      sfx("fail");
-      toast(W, "门禁要 1 份测试配额，你手上没有 —— 先绕路或回档", "bad");
-    }
-  }
-
   function checkDep(W) {
     const p = W.player, x = p.cx, y = p.cy;
     const mine = W.deps.findIndex(s => s.x === x && s.y === y);
@@ -1370,7 +1329,6 @@ window.WORLD = (() => {
     if (p.logCd > 0) p.logCd -= DT;
     if (p.inv > 0) p.inv -= DT;
     if (p.stun > 0) p.stun -= DT;
-    if (p.doorCd > 0) p.doorCd -= DT;
     if (W.flags.scrambled > 0) { W.flags.scrambled--; if (W.flags.scrambled <= 0) U.Input.unscramble(); }
     if (W.flags.rush > 0) W.flags.rush--;
     for (let i = W.flashes.length - 1; i >= 0; i--) { if (--W.flashes[i].ticks <= 0) W.flashes.splice(i, 1); }

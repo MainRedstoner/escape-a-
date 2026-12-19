@@ -31,15 +31,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT = os.path.join("game", "src", "levels.js")
 
 # 与 game/src/tiles.js 的 DEFS 同步
-TILE_CHARS = set(" .#_+~\"&tsdbj|wm gC!oPxXl") - {"X", " "}
-LEGAL = set(" .#_+~\"&tsdbj|wmgC!oxPld") | {"@"}
+TILE_CHARS = set(" .#_+~\"&tsdbjwm gC!oPxXl") - {"X", " "}
+LEGAL = set(" .#_+~\"&tsdbjwmgC!oxPld") | {"@"}
 BUG_KINDS = {"docile", "walk", "chase", "legacy", "breeder", "egg", "jumper",
              "heisen", "crawler", "timer", "boss"}
 ACTS = {"msg", "spawn", "blackout", "fog", "rebase", "collapse", "pit", "wallGrow",
         "layerSwap", "flipGravity", "flipMode", "scramble", "unscramble", "ci", "leak",
-        "ghost", "giveTests", "fakePr", "stash", "cherryPick", "bugRush",
-        "revealAll", "openDoor", "kill", "sound", "win"}
-NEEDS_AT = {"pit", "fakePr", "openDoor", "ci", "leak"}   # spawn 可以不给 at（随机黑暗格）
+        "ghost", "giveTests", "fakePr", "stash", "bugRush",
+        "revealAll", "kill", "sound", "win"}
+NEEDS_AT = {"pit", "fakePr", "ci", "leak"}   # spawn 可以不给 at（随机黑暗格）
 NEEDS_R = {"flipGravity"}
 RECUR_KINDS = {"legacy", "boss"}   # 没测试罩就删会复发的虫
 
@@ -171,7 +171,7 @@ def reach(rows, w, h, mode, start):
         return row[x] if x < len(row) else "#"
 
     def solid(ch):
-        return ch in "#|w"
+        return ch in "#w"
 
     def pit(ch):
         return ch in "~&x"
@@ -286,7 +286,7 @@ def check(lv):
             ps.append(Prob(rid, f"虫越界：({bx},{by}) 图是 {w}x{h}"))
         elif by < len(rows) and bx < len(rows[by]):
             ch = rows[by][bx]
-            if ch in "#w|":
+            if ch in "#w":
                 ps.append(Prob(rid, f"虫生在墙里：{kind} @({bx},{by}) 是 {ch!r}"))
         if kind in RECUR_KINDS:
             recurl += 1

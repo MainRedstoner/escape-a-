@@ -131,9 +131,11 @@ window.GAME_LEVELS = [
 
   /* ============================================================
    * 第 2 关 · 上下文丢了：第一次有黑暗、第一次有会追你的虫
+   * rev=2 删掉测试门禁（地图变）与 cherry-pick 事件（fired 按下标进快照，
+   * 删中间的事件会让旧快照的触发记录错位）—— 旧 commit / 教学进度作废。
    * ============================================================ */
   {
-    id: "l2", name: "第 2 关 · context 丢了", mode: "top", w: 28, h: 16,
+    id: "l2", rev: 2, name: "第 2 关 · context 丢了", mode: "top", w: 28, h: 16,
     brief: "灯被拔了。你只能看清身边一圈，看过的地方也只亮 60 秒。\n记住：commit 点会穿过黑暗发光，那是你的灯塔。",
     fog: { r: 3.3, mem: 20 },
     tools: { test: 2 },
@@ -147,7 +149,7 @@ window.GAME_LEVELS = [
       "#........t.....#...........#",
       "#..............#######.#####",
       "#..............#...........#",
-      "###.#######.###..|.........#",
+      "###.#######.###............#",
       "#..........&...............#",
       "#..............#...###.....#",
       "#..o...........#...###.....#",
@@ -168,7 +170,6 @@ window.GAME_LEVELS = [
       { when: "onEnter", onEnter: [13, 13, 1], act: "msg", tone: "tut", text: "黑暗里没有「地形记忆」这回事：先丢 log 探路，再走" },
       { when: "tick", at: 40, act: "blackout", r: 2.4, msg: "GC 来了：你的记忆被清空，光圈还被缩了一格" },
       { when: "tick", at: 55, act: "fog", r: 3.3, tone: "good", text: "光圈恢复了（但记忆不会）" },
-      { when: "tick", at: 75, act: "cherryPick", msg: "cherry-pick：有人把一只虫摘到你附近了" },
       { when: "onKillKind", onKillKind: "breeder", act: "msg", tone: "warn", text: "繁殖虫死了，但已经产下的卵还会孵" },
       { when: "onCommit", onCommit: 1, acts: [{ act: "spawn", kind: "walk" }],
         msg: "你刚落 commit，黑暗里就爬出来一只 —— 落点从来不是安全区", tone: "bad" },
@@ -295,9 +296,10 @@ window.GAME_LEVELS = [
    * 第 5 关 · 流水线：泄漏、CI、全仓狂暴、定时虫一起上
    * （这一关不用"几秒前的自己"那套历史幽灵 —— 撞死在看不懂的因果上不好玩，
    *   阴人要阴在看得见但躲不掉的地方）
+   * rev=2 删掉测试门禁（地图变）与 cherry-pick 事件（事件下标错位）—— 旧快照作废。
    * ============================================================ */
   {
-    id: "l5", name: "第 5 关 · 流水线", mode: "side", w: 38, h: 18,
+    id: "l5", rev: 2, name: "第 5 关 · 流水线", mode: "side", w: 38, h: 18,
     brief: "这座山开始自己跑起来了：内存泄漏在涨，CI 在扫，流水线一触发全仓的虫一起动。\n下层是另一套虫群，跳板 + 单杠是唯一的上行路。",
     fog: { r: 3.8, mem: 20 },
     tools: { test: 3 },
@@ -313,7 +315,7 @@ window.GAME_LEVELS = [
       "#___..o..______________...___________#",
       "#___#####______________###___________#",
       "#____________________________________#",
-      "#.@.......sl~~..o.....j|t.~~.xbb...P.#",
+      "#.@.......sl~~..o.....j.t.~~.xbb...P.#",
       "############~~####++######~~#####++###",
       "#____________________________________#",
       "#____________________________________#",
@@ -339,7 +341,6 @@ window.GAME_LEVELS = [
     events: [
       { when: "tick", at: 10, act: "msg", tone: "tut", text: "紫色那团是内存泄漏，站进去超过 3 秒就 OOM。它在长大，涨到边界才停 —— 下层有两团" },
       { when: "tick", at: 30, acts: [{ act: "bugRush", turns: 7, text: "流水线全量构建：所有甲虫同时动了 7 秒 —— 这 7 秒别想着对拼" }] },
-      { when: "tick", at: 50, acts: [{ act: "cherryPick" }] },
       { when: "tick", at: 60, act: "scramble", kind: "cw", turns: 9, msg: "键盘被 AI 改了（方向顺时针转）" },
       { when: "tick", at: 78, act: "unscramble" },
       { when: "onEnter", onEnter: [10, 10, 2], acts: [{ act: "spawn", kind: "jumper", at: [11, 10] }],
@@ -361,9 +362,11 @@ window.GAME_LEVELS = [
 
   /* ============================================================
    * 第 6 关 · code review：几乎全黑，祖传本体坐镇
+   * rev=2 删掉 cherry-pick 事件：fired 按事件下标进快照，删中间的事件会让
+   * 旧快照的触发记录错位 —— 旧 commit / 教学进度作废。
    * ============================================================ */
   {
-    id: "l6", name: "第 6 关 · code review", mode: "top", w: 30, h: 17,
+    id: "l6", rev: 2, name: "第 6 关 · code review", mode: "top", w: 30, h: 17,
     brief: "最后一关是纯黑的：看过的地方 45 秒就忘，残影也关掉了。\n山的最深处坐着祖传本体，它有三管血，每管都要先盖测试。",
     fog: { r: 2.5, mem: 20 },
     tools: { test: 3 },
@@ -408,7 +411,6 @@ window.GAME_LEVELS = [
       { when: "onKillKind", onKillKind: "boss", act: "msg", tone: "warn", text: "祖传本体倒了。它掉血时长的虫还在 —— 清完才算" },
       { when: "onCommit", onCommit: 2, acts: [{ act: "pit", at: [11, 12], w: 2, h: 1 }],
         msg: "你刚存档，脚边那条路就被 rebase 掉了", tone: "bad" },
-      { when: "tick", at: 150, act: "cherryPick" },
       { when: "tick", at: 200, act: "scramble", kind: "mirror", turns: 12, msg: "review 到一半，有人把键帽全换了一套" },
       { when: "tick", at: 215, act: "unscramble" },
       { when: "onBug", onBug: 2, act: "bugRush", turns: 14 }

@@ -40,7 +40,6 @@ window.TILES = (() => {
     "d": { label: "依赖地砖", hint: "必须按指定顺序踩；踩错顺序，屎山会生气。", trap: "dep", look: "." },
     "b": { label: "传送带", hint: "每回合把你往一个方向推一格。它在替你写代码。", trap: "belt", look: "." },
     "j": { label: "弹跳板", hint: "踩上去被弹上天，能跳过两格宽的窟窿。", trap: "bounce", look: "." },
-    "|": { label: "测试门禁", hint: "要消耗一个「测试」配额才推得开。", solid: true, trap: "door", look: "#" },
     "w": { label: "移动代码块", hint: "它按自己的节奏来回挪，被压住就没了。默认隐形，console.log 扫到才显形。", solid: true, trap: "mover", look: "#" },
     "m": { label: "泄漏源", hint: "没 free 的东西都从这里长出来，越摊越大。", trap: "leak", look: "." },
     "g": { label: "历史桩", hint: "你自己的 git history 从这里爬出来追你。", trap: "ghost", look: "." },
