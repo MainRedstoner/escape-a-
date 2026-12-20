@@ -173,7 +173,7 @@ URL 参数：`game/index.html?level=3` 直跳某关简报（未解锁会被拽�
 
 通关弹窗（最后一关是全通弹窗）里显示本关成就：这一局拿到的亮起，没拿到的灰着。判定在
 `ACHIEVE.forLevel(W)`，**不写 GSAVE**；计数来自 `W.runStats`（`deaths / leakFails / crawlerTriggers /
-logUses / manualCommits / depsSolved / legacyTests`），它在 `SNAP_SKIP` 里：回档不会洗掉「曾经做过」，重进关卡则归零。
+logUses / manualCommits / depsSolved / legacyTests / timerDefuses`），它在 `SNAP_SKIP` 里：回档不会洗掉「曾经做过」，重进关卡则归零。
 
 | 成就 | 适用范围 | 条件 |
 | --- | --- | --- |
@@ -181,6 +181,7 @@ logUses / manualCommits / depsSolved / legacyTests`），它在 `SNAP_SKIP` 里�
 | 完美收工 | 全部 | 合并时 `W.bugs` 和 `W.crawlers` 都清空 |
 | 深藏不露 | l5 | `crawlerTriggers === 0`（从未触发爬墙虫）；l3 的爬墙虫在必经路上，不列 |
 | 盲写宗师 | l2–l6 | 从未成功对祖传虫 / 祖传本体盖过测试（`legacyTests === 0`）；l1 教学强制按 K，不列 |
+| 拆弹专家 | l4–l6 | 定时虫还没炸就被清掉、阻止了它分裂（`timerDefuses > 0`）；自己炸掉不算 |
 | pip install -r | l4 | 依赖链全通（`flags.depsDone`） |
 | ModuleNotFoundError | l4 | 没通依赖且 `depsSolved === 0`（一个依赖都没踩通） |
 | Segmentation fault | l5 | 排雷曾经失败过（`leakFails > 0`） |

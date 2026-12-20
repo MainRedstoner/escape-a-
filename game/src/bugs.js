@@ -191,6 +191,7 @@ window.BUGS = (() => {
         b.fuse = b.fuse == null ? this.fuse * T : b.fuse - 1;
         if (b.fuse % T < 1 && b.fuse < 5 * T) W.sfx("tick");
         if (b.fuse <= 0) {
+          b.detonating = true;      // 自己炸的：不算拆弹
           W.explode(b.x, b.y, 3, "定时虫炸了");
           W.remove(b);
           for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1]]) if (!W.spawn("walk", b.x + dx, b.y + dy)) { /* 挤不下就算了 */ }
