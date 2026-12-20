@@ -979,8 +979,14 @@ window.RENDER = (() => {
     }
     if (b.kind === "boss") {
       for (let i = 0; i < 3; i++) {
-        ctx.fillStyle = i < b.hp ? "#ff6a5a" : "rgba(255,255,255,.18)";
-        ctx.fillRect(-size + i * size * 0.8, -size * 1.7, size * 0.6, 5);
+        const bx = -size + i * size * 0.8, by = -size * 1.7;
+        ctx.fillStyle = "rgba(255,255,255,.18)";
+        ctx.fillRect(bx, by, size * 0.6, 5);
+        const part = Math.max(0, Math.min(1, b.hp - i));
+        if (part > 0) {
+          ctx.fillStyle = "#ff6a5a";
+          ctx.fillRect(bx, by, size * 0.6 * part, 5);
+        }
       }
     }
     ctx.restore();

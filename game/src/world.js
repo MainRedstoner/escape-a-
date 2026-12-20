@@ -587,8 +587,9 @@ window.WORLD = (() => {
   function killBug(W, bug) {
     const k = BUGS.get(bug.kind);
     if (bug.kind === "boss") {
-      /* 本体每次被修都会掉一管血并释放甲虫：盖过测试只放 1 只，裸修放 4 只。
-         测试是一次性的 —— 每次修完都清掉 tested，下一管血必须重新按 K。 */
+      /* 本体每次被修都会掉血并释放甲虫：盖过测试掉 1 管、只放 1 只；
+         裸修只掉半管（三管血要修 6 次）并放 4 只。测试是一次性的 ——
+         每次修完都清掉 tested，下一管血必须重新按 K。 */
       const wasTested = !!bug.tested;
       const want = wasTested ? 1 : 4;
       let released = 0;
@@ -596,14 +597,14 @@ window.WORLD = (() => {
         const spot = randomTileNear(W, bug.x, bug.y, 6);
         if (spot && spawn(W, "walk", spot.x, spot.y)) released++;
       }
-      bug.hp = Math.max(0, (bug.hp || 1) - 1);
+      bug.hp = Math.max(0, (bug.hp || 3) - (wasTested ? 1 : 0.5));
       bug.tested = false;
       bug.frozen = bug.hp > 0 ? Math.round(6 * S) : bug.frozen;
       sfx(bug.hp > 0 ? "alarm" : "fix");
       note(W, "祖传本体掉 1 管血（" + (wasTested ? "已测试" : "未测试") + "）→ 释放 " + released + " 只甲虫");
       if (bug.hp > 0) {
-        toast(W, "祖传本体掉了 1 管血，还剩 " + bug.hp + " 管；" +
-          (wasTested ? "盖过测试只放出 " + released + " 只甲虫" : "没盖测试，放出了 " + released + " 只甲虫") +
+        toast(W, "祖传本体还剩 " + bug.hp + " 管血；" +
+          (wasTested ? "盖过测试只放出 " + released + " 只甲虫" : "没盖测试只掉了半管血，放出了 " + released + " 只甲虫") +
           "。测试已失效，下次修要重新按 K", "warn");
         return;
       }

@@ -199,7 +199,7 @@ window.BUGS = (() => {
       }
     },
     boss: {
-      label: "祖传本体", hint: "三管血。每修一下掉一管并放出甲虫：盖过测试只放 1 只，没盖就放 4 只；每次修完测试都会失效。",
+      label: "祖传本体", hint: "三管血。盖过测试每修一下掉 1 管、只放 1 只甲虫；没盖测试只掉半管（共 6 次）并放 4 只；每次修完测试都会失效。",
       speed: 7, lethal: true, needsTest: true, hp: 3,
       ai(W, b) {
         if (b.cd-- > 0) return;
