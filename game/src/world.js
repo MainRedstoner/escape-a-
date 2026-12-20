@@ -1125,7 +1125,7 @@ window.WORLD = (() => {
     /* 施法不再锁脚：边走边修（finishCast 按连续距离判成败），跳 / 下穿 / 快落也一样放行。
      * 速度来自 moveVec：键盘是八向满速，摇杆是万向 + 油门（模长越小走得越慢）。
      * 对话框开着时整局禁操作：移动向量归零（动作键在 game.js 一并挡掉），读完才恢复。
-     * 双蛇回环演出也把脚定住：看完这 6 秒再走，演完不需要重新按键（moveVec 仍读着按住的方向）。 */
+     * 双蛇相扣演出也把脚定住：看完这 6 秒再走，演完不需要重新按键（moveVec 仍读着按住的方向）。 */
     const mv = (talkNow(W) || W.snakes) ? { x: 0, y: 0 } : I.moveVec();
     const ix = mv.x, iy = top ? mv.y : 0;
     const ax = Math.abs(ix), ay = Math.abs(iy);
@@ -1212,7 +1212,7 @@ window.WORLD = (() => {
     if (ch === "P") {
       /* 通关只看 PR 门是否激活（虫清零），教学没走完也不拦 */
       if (W.prReady) {
-        /* 第 4 关：PR 不是终点，是传送门 —— 依赖踩对进双蛇回环奖励关，踩错进黑暗迷宫 */
+        /* 第 4 关：PR 不是终点，是传送门 —— 依赖踩对进双蛇相扣奖励关，踩错进黑暗迷宫 */
         if (!W.phase && LEVELS[W.li].phase2) { enterPhase2(W); return; }
         win(W); return;
       }
@@ -1529,7 +1529,7 @@ window.WORLD = (() => {
   }
 
   /* ================= 第 4 关 · 第二相位 =================
-   * PR 门把玩家传送到一张新图：依赖链踩通（depsDone）→ 奖励关（一座桥 + 双蛇回环）；
+   * PR 门把玩家传送到一张新图：依赖链踩通（depsDone）→ 奖励关（一座桥 + 双蛇相扣）；
    * 没踩通 → 黑暗迷宫。跨相位保留击杀 / 熵 / 回档数 / 图鉴 / commit 历史 / RNG，
    * 地图 / 虫群 / 光照 / 事件 / 教学全换成新相位的。整份世界仍可 JSON 快照，回档照常。 */
   function enterPhase2(W) {
@@ -1550,32 +1550,62 @@ window.WORLD = (() => {
     W.flags.depsDone = depsDone;   // 记录「是怎么进来的」，快照 / 回档都带着
     W.fired = {};                  // 新相位的事件重新武装
     updateLight(W);
-    pushCommit(W, good ? "分支合并 · 依赖全通，双蛇回环" : "分支合并 · 依赖没通，掉进黑暗迷宫");
+    pushCommit(W, good ? "分支合并 · 依赖全通，双蛇相扣" : "分支合并 · 依赖没通，掉进黑暗迷宫");
     if (W.onPhase) W.onPhase(W.phaseKind);
     toast(W, good ? "依赖链全通 —— PR 把你送上一座干净的桥" : "依赖没踩通 —— PR 把你甩进了一座黑暗迷宫", good ? "good" : "bad");
   }
 
-  /* ================= 第 4 关 · 双蛇回环 =================
-   * 原创的双蛇演出：蓝蛇从左侧、金蛇从右侧游出来，沿一对镜像的 ∞ 轨迹各绕半圈，
-   * 一路把陈列室里的甲虫卷走，最后头尾相接拼成一个横置的 ∞。
+  /* ================= 第 4 关 · 双蛇相扣 =================
+   * 原创的双蛇演出：蓝蛇从左下、金蛇从右上扫出来，一路把陈列室里的甲虫卷走，
+   * 最后折成蓝上金下、互相勾住的方形双蛇扣（自绘的圆角骨架，不读任何官方图标路径）。
    * 这里只放轨迹几何、进食计划和时间线；具体怎么画在 render.js（共用 snakeShape 采样）。
    * 动画状态全部是纯数据，进快照 / 回档后从原地接着演。 */
 
-  /** 两条蛇共用的 ∞ 轨迹：每份三条三阶贝塞尔（进场 + 上半环 / 下半环）。
-   *  k=0 蓝蛇从左边进场，k=1 金蛇是它关于中心的左右镜像。坐标是格。 */
+  /** 把一条直角折线磨成圆角：每条边 / 拐角都写成一段三阶贝塞尔。坐标是格。 */
+  function roundedCubics(pts, r) {
+    const out = [];
+    const line = (a, b) => {
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-5) return;
+      out.push([a, [a[0] + (b[0] - a[0]) / 3, a[1] + (b[1] - a[1]) / 3],
+                   [a[0] + (b[0] - a[0]) * 2 / 3, a[1] + (b[1] - a[1]) * 2 / 3], b]);
+    };
+    let cur = pts[0];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const prev = pts[i - 1], q = pts[i], next = pts[i + 1];
+      const li = Math.hypot(q[0] - prev[0], q[1] - prev[1]) || 1;
+      const lo = Math.hypot(next[0] - q[0], next[1] - q[1]) || 1;
+      const dx = (q[0] - prev[0]) / li, dy = (q[1] - prev[1]) / li;
+      const ex = (next[0] - q[0]) / lo, ey = (next[1] - q[1]) / lo;
+      const rr = Math.min(r, li / 2, lo / 2), k = 0.5522847498 * rr;
+      const A = [q[0] - dx * rr, q[1] - dy * rr], B = [q[0] + ex * rr, q[1] + ey * rr];
+      line(cur, A);
+      out.push([A, [A[0] + dx * k, A[1] + dy * k],
+                   [B[0] - ex * k, B[1] - ey * k], B]);
+      cur = B;
+    }
+    line(cur, pts[pts.length - 1]);
+    return out;
+  }
+
+  /** 自己搭的两条蛇相扣骨架（纯折线 + 圆角，不读任何现成图标路径）：
+   *  蓝蛇从底部竖上来 → 中间向右拐 → 右上折 → 顶上向左收头；
+   *  金蛇是它绕中心转 180°。先是一段从侧边扫进来的进场大弧，再是这套方形双蛇骨架。
+   *  k=0 蓝蛇从左下进场，k=1 金蛇从右上进场。坐标是格。 */
   function snakeCubics(s, k) {
-    const size = s.size, rx = size * 1.73, ry = size * 0.425;
-    const mir = k ? -1 : 1;
-    const rows = [
-      [[-rx - size * 0.70, ry * 0.96], [-rx - size * 0.45, ry * 1.06], [-rx - size * 0.16, ry * 1.04], [-rx, 0]],
-      [[-rx, 0], [-rx, -ry * 1.15], [-rx * 0.42, -ry * 1.15], [0, 0]],
-      [[0, 0], [rx * 0.42, ry * 1.15], [rx, ry * 1.15], [rx, 0]]
-    ];
-    return rows.map(seg => seg.map(p => [s.cx + mir * p[0], s.cy + p[1]]));
+    const S = s.size, cx = s.cx, cy = s.cy, sc = S / 32;
+    const at = (u, v) => [cx + (u - 32) * sc, cy + (v - 32) * sc];
+    let pts = [[20, 39.78], [20, 27.8], [35.7, 27.8], [35.7, 20.1], [28.2, 20.1]].map(p => at(p[0], p[1]));
+    if (k) pts = pts.map(p => [2 * cx - p[0], 2 * cy - p[1]]);
+    const logo = roundedCubics(pts, S * 0.09);
+    /* 进场大弧：贴着下 / 上半区扫进来，尾巴落在自己那一竖的末端上 */
+    const app = [[cx - S * 2.4667, cy + S * 0.0333], [cx - S * 1.5833, cy + S * 0.4833],
+                 [cx - S * 0.375, cy + S * 0.4833], pts[0]];
+    if (k) for (let i = 0; i < 3; i++) app[i] = [2 * cx - app[i][0], 2 * cy - app[i][1]];
+    return [app, ...logo];
   }
 
   /** 把两条轨迹按弧长等距采样。返回 paths[0/1]（{x,y,tx,ty} 数组）、ds、total、
-   *  approach（进场段长度）和 half（单个 ∞ 半环的长度）。render.js 只读这份几何。 */
+   *  approach（进场段长度）和 half（最后那套双蛇相扣骨架的长度）。render.js 只读这份几何。 */
   function snakeShape(s) {
     const curves = [snakeCubics(s, 0), snakeCubics(s, 1)];
     const rawAll = [];
@@ -1652,14 +1682,14 @@ window.WORLD = (() => {
     return plan;
   }
 
-  /** 奖励关的双蛇清场：走到中间屏幕触发。蛇边游边吃，最后首尾相接拼成 ∞ 时清场。 */
+  /** 奖励关的双蛇清场：走到中间屏幕触发。蛇边游边吃，最后双蛇相扣成形时清场。 */
   function startSnakes(W, a) {
     if (W.snakes || !W.bugs.length) return;
     a = a || {};
     const s = {
       t: 0,
-      travel: Math.round(3.0 * STEP_HZ),     // 蛇头从边缘游完整条 ∞ 半环：约 3 秒
-      killAt: Math.round(3.0 * STEP_HZ),     // ∞ 首尾合拢 / 清场的一刻
+      travel: Math.round(3.0 * STEP_HZ),     // 蛇头从边缘游完整条双蛇相扣骨架：约 3 秒
+      killAt: Math.round(3.0 * STEP_HZ),     // 双蛇扣成形 / 清场的一刻
       dur: Math.round(5.4 * STEP_HZ),        // 成形后停在原地发光，之后开始淡出
       fade: Math.round(0.9 * STEP_HZ),       // 淡出时长
       cx: a.at ? a.at[0] : W.w / 2,
@@ -1673,7 +1703,7 @@ window.WORLD = (() => {
     W.snakes = s;
     sfx("snake");
     toast(W, "屏幕亮了！一蓝一金两条蛇从两侧游了出来 —— 看它们把陈列室一卷而空！", "good");
-    note(W, "双蛇回环 · 开演");
+    note(W, "双蛇相扣 · 开演");
   }
 
   function updateSnakes(W) {
@@ -1709,8 +1739,8 @@ window.WORLD = (() => {
       s.eaten += n;
       checkPr(W, true);
       sfx("boom");
-      toast(W, "两条蛇首尾相接，绕成了一个 ∞ —— 把甲虫全卷走了（" + s.eaten + " 只），PR 解锁！", "good");
-      note(W, "双蛇回环 · 清场 " + s.eaten + " 只");
+      toast(W, "两条蛇首尾相扣，拼成了方形双蛇徽 —— 把甲虫全卷走了（" + s.eaten + " 只），PR 解锁！", "good");
+      note(W, "双蛇相扣 · 清场 " + s.eaten + " 只");
       /* 万一玩家已经站在 PR 上等着：解锁当场就结算，不用退一步再踩 */
       if (W.prReady && tile(W, W.player.cx, W.player.cy) === "P") win(W);
     }

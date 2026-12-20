@@ -55,11 +55,6 @@ window.RENDER = (() => {
     /* 地块尺寸：竖屏地图比屏幕矮时放大铺满高度，桌面宽屏按宽度定。 */
     const fitH = W.h ? Math.ceil(view.h / W.h) : 0;
     TS = U.clamp(Math.max(Math.floor(view.w / 24), fitH), 26, 56);
-    /* 双蛇回环：窄屏时把镜头拉远一档，让整个 ∞ 都进画面（世界坐标和进食轨迹不变） */
-    if (W.snakes) {
-      const need = (W.snakes.size * 3.5 + 1.5) * TS + 16;
-      if (need > view.w) TS = Math.max(12, TS * view.w / need);
-    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, view.w, view.h);
     ctx.fillStyle = "#05070a";
@@ -90,7 +85,7 @@ window.RENDER = (() => {
     } else {
       tx = U.clamp(targetX, 0, maxX); ty = U.clamp(targetY, 0, maxY);
     }
-    /* 双蛇回环演出期间把相机锁到环心，保证整场游动与成形都在画面里。
+    /* 双蛇相扣演出期间把相机锁到徽心，保证整场游动与成形都在画面里。
      * 缩完镜头后地图可能比屏幕小，这时让它居中，不要贴着左上角。 */
     if (W.snakes) {
       tx = U.clamp(W.snakes.cx * TS - cx, 0, maxX);
@@ -130,7 +125,7 @@ window.RENDER = (() => {
     drawProbes(W);                 // console.log：飞行体 + 落点 5×5 边界 + 爆点
     drawOverlayMarks(W);           // commit / PR：穿黑暗可见
     drawHeisen(W);                 // 海森堡虫：黑暗里显形 / 被观测卡住时实画
-    drawSnakes(W);                 // 双蛇回环：奖励关的演出，穿黑暗可见
+    drawSnakes(W);                 // 双蛇相扣：奖励关的演出，穿黑暗可见
     drawPlayer(W, dt);             // 玩家在最上层（判定框 / 施法环也跟着在最上层）
     ctx.restore();
 
@@ -1334,9 +1329,10 @@ window.RENDER = (() => {
     ctx.fillRect(0, 0, view.w, view.h);
   }
 
-  /* ---------------- 双蛇回环（第 4 关奖励关） ----------------
-   * 不是图标也不是贴图：每一帧都由两条蛇自己的中轴线现算。
-   * 蛇身是沿轨迹的变宽缎带，有鳞纹、高光和锋尾；头单独画，会看、会吐信。
+  /* ---------------- 双蛇相扣（第 4 关奖励关） ----------------
+   * 不是贴图、也不读官方图标路径：每一帧都由两条蛇自己的中轴线现算。
+   * 蛇身是沿轨迹的变宽缎带，有鳞纹、高光和圆尾；头单独画，会看、会吐信。
+   * 骨架是一套自绘的圆角折线——蓝蛇在上、金蛇在下，两条方形互扣成双蛇徽。
    * 轨迹（WORLD.snakeShape）和进食时刻（W.snakes.plan）来自 world.js，
    * 这里只把它演出来。只在 W.snakes 存活时画。 */
   const SERPENTS = [
@@ -1347,6 +1343,7 @@ window.RENDER = (() => {
       mark: "#8a4b06", gleam: "#fff6c0", eye: "#60dcff", pupil: "#11100a",
       tongue: "#ff7b83", glow: "#ffd45e" }
   ];
+  const SNAKE_HALF = 0.094;        // 蛇身最大半宽 / size —— 双蛇徽骨架较方，身条要细一点才不显笨
   let snakeGeoRef = null, snakeGeo = null;
   let snakeBurstRef = null;
   let snakePopRef = null, snakePopSeen = 0;
@@ -1367,15 +1364,15 @@ window.RENDER = (() => {
   }
 
   /** 沿轨迹取当前身体 [尾 → 头]。头部弧长 = p × 全弧长；
-   *  身体最多占一个 ∞ 半环（half），多余的进场段随尾巴收进环里后自然脱落。
-   *  游动时叠一层会走的横向波，p→1 时收干净 —— 最后一帧就是严丝合缝的 ∞。 */
+   *  身体最多占最后那套双蛇相扣骨架的长度（half），进场段随尾巴收进去后自然脱落。
+   *  游动时叠一层会走的横向波，p→1 时收干净 —— 最后一帧就是严丝合缝的方形双蛇扣。 */
   function serpentBody(g, k, prog, T, size) {
     const total = g.total, half = g.half;
     const headS = prog * total;
     const tailS = Math.max(0, headS - half);
     const n = 132, arr = [];
     if (headS - tailS < 0.04) return arr;
-    const maxHalf = size * 0.052;       // 格；下面乘 T 换成像素
+    const maxHalf = size * SNAKE_HALF;  // 格；下面乘 T 换成像素
     const phase = k ? 1.7 : 0;
     for (let i = 0; i < n; i++) {
       const u = i / (n - 1);
@@ -1385,7 +1382,9 @@ window.RENDER = (() => {
       const wav = Math.pow(1 - prog, 1.35) * 0.20 * Math.min(1, u * 5);
       const off = wav * Math.sin(sLen * 2.15 - time * 8.3 + phase);
       let x = q.x - ty * off, y = q.y + tx * off;
-      let w = maxHalf * Math.pow(Math.min(1, u / 0.24), 0.72);
+      /* 尾巴是圆头：前半小段按半圆收口，不再拖成尖刺 */
+      const cap = Math.min(1, u / 0.115);
+      let w = maxHalf * Math.sqrt(1 - (1 - cap) * (1 - cap));
       const neck = U.clamp((u - 0.86) / 0.14, 0, 1);
       w *= 1 - 0.40 * neck * neck * (3 - 2 * neck);
       arr.push({ x: x * T, y: y * T, tx, ty, hw: Math.max(0.4, w * T) });
@@ -1444,13 +1443,16 @@ window.RENDER = (() => {
     /* 下面全裁在蛇身里：背脊高光 + 会呼吸的菱形鳞纹 */
     ctx.save(); ctx.clip(body);
     ctx.globalAlpha = alpha * 0.15; ctx.strokeStyle = pal.gleam;
-    ctx.lineWidth = maxHw * 0.55; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.lineWidth = maxHw * 0.34; ctx.lineCap = "round"; ctx.lineJoin = "round";
     ctx.beginPath();
     for (let i = 0; i < n; i += 2) { const q = pts[i]; if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); }
     ctx.stroke();
-    const step = 6;
+    /* 蛇身粗了，鳞纹间距要跟着像素弧长走（以前是固定的 6 个采样点，放到粗身上会挤成一串） */
+    let arc = 0;
+    for (let i = 1; i < n; i++) arc += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    const step = Math.max(4, Math.round((TS * 1.25) / (arc / Math.max(1, n - 1))));
     for (let i = Math.floor(step * 0.7); i < n - step; i += step) {
-      const q = pts[i], l = q.hw * 0.88, ww = q.hw * 0.58;
+      const q = pts[i], l = q.hw * 0.78, ww = q.hw * 0.50;
       ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(Math.atan2(q.ty, q.tx));
       ctx.beginPath(); ctx.moveTo(l, 0); ctx.lineTo(0, -ww); ctx.lineTo(-l, 0); ctx.lineTo(0, ww); ctx.closePath();
       ctx.globalAlpha = alpha * 0.46; ctx.fillStyle = pal.mark; ctx.fill();
@@ -1552,10 +1554,10 @@ window.RENDER = (() => {
                      shape: i % 3 === 0 ? "diamond" : undefined, rot: Math.random() * Math.PI });
       }
     };
-    emit(s.cx, s.cy, 120, 9.5);       // ∞ 合拢处的主爆
-    for (let i = 0; i < 28; i++) {    // 沿 ∞ 轮廓飘一圈星屑
+    emit(s.cx, s.cy, 120, 9.5);       // 双蛇扣成形处的主爆
+    for (let i = 0; i < 28; i++) {    // 沿方形徽的外缘飘一圈星屑
       const a = i / 28 * Math.PI * 2;
-      parts.push({ x: s.cx + Math.cos(a) * s.size * 1.72, y: s.cy + Math.sin(a) * s.size * 0.46,
+      parts.push({ x: s.cx + Math.cos(a) * s.size * 0.56, y: s.cy + Math.sin(a) * s.size * 0.56,
                    vx: Math.cos(a) * (0.8 + Math.random() * 1.4), vy: Math.sin(a) * (0.8 + Math.random() * 1.4) - 0.7,
                    life: 0.45 + Math.random() * 0.5, max: 0.95, s: 1.4 + Math.random() * 2.6,
                    c: i % 4 === 0 ? "#ffffff" : (i % 2 ? SERPENTS[0].light : SERPENTS[1].light),
@@ -1593,7 +1595,7 @@ window.RENDER = (() => {
     if (alpha <= 0) return;
     const prog = WORLD.snakeProgress(s);
     const g = getSnakeGeo(s);
-    const cx = s.cx * TS, cy = s.cy * TS, maxH = s.size * TS * 0.052;
+    const cx = s.cx * TS, cy = s.cy * TS, maxH = s.size * TS * SNAKE_HALF;
     const doneK = t >= killT;
     const pulse = doneK ? 0.64 + 0.36 * Math.sin((t - killT) * 5.2) : 0;
     if (s.burst && snakeBurstRef !== s) { snakeBurstRef = s; snakeBurst(W, s); }
@@ -1601,8 +1603,8 @@ window.RENDER = (() => {
     if ((s.popN || 0) > snakePopSeen) { snakePopSeen = s.popN; snakePopBurst(s.popX, s.popY, s.popBy || 0); }
 
     /* 舞台底光：成形前是冷蓝，成形后蓝金呼吸；不遮住地面，只托一层氛围 */
-    ctx.save(); ctx.translate(cx, cy); ctx.scale(1, 0.52);
-    const rr = s.size * TS * 1.72;
+    ctx.save(); ctx.translate(cx, cy);
+    const rr = s.size * TS * 1.16;
     const aura = ctx.createRadialGradient(0, 0, 0, 0, 0, rr);
     aura.addColorStop(0, doneK ? "rgba(120,210,255,.16)" : "rgba(76,150,235,.08)");
     aura.addColorStop(doneK ? 0.62 : 0.55, doneK ? "rgba(255,200,90,.07)" : "rgba(76,150,235,.02)");
@@ -1637,7 +1639,7 @@ window.RENDER = (() => {
       }
     }
 
-    /* 成形一刻：三圈横向 ∞ 涟漪（两色 + 白芯） */
+    /* 成形一刻：三圈向外扩散的圆涟漪（两色 + 白芯） */
     if (doneK) {
       const age = t - killT;
       if (age < 1.15) {
@@ -1647,7 +1649,7 @@ window.RENDER = (() => {
           ctx.save(); ctx.globalAlpha = Math.pow(1 - rk, 1.6) * alpha;
           ctx.strokeStyle = j === 0 ? "#f3fbff" : (j === 1 ? SERPENTS[0].glow : SERPENTS[1].glow);
           ctx.lineWidth = Math.max(1.2, TS * 0.075 * (1 - rk) + 1.2);
-          ctx.beginPath(); ctx.ellipse(cx, cy, TS * (1.5 + rk * 15.5) * 1.12, TS * (1.5 + rk * 15.5) * 0.61, 0, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath(); ctx.arc(cx, cy, TS * (1.2 + rk * 14.5), 0, Math.PI * 2); ctx.stroke();
           ctx.restore();
         }
       }
