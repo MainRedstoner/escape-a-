@@ -220,6 +220,8 @@ window.WORLD = (() => {
        但以前只收集进 W.lamps 没真的画进光照图 —— 现在每 tick 盖一遍，
        时间戳跟着刷新，所以永远亮着，不会被 mem 窗口回收。 */
     for (const lp of (W.lamps || [])) stampLight(W, lp.x + 0.5, lp.y + 0.5, lp.r, 1);
+    /* 内存泄漏是紫色光源：照亮的范围跟着圈一起长大，每 tick 刷新、不被记忆窗口回收 */
+    for (const lk of (W.leaks || [])) if (lk.on) stampLight(W, lk.x + 0.5, lk.y + 0.5, lk.r, 1);
 
     /* 一分钟前的光照被清出窗口；窗口内的保留。
        过期不瞬间清零，而是约 1 秒淡出 —— 回收的那一下也要平滑 */

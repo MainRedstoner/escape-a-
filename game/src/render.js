@@ -123,6 +123,7 @@ window.RENDER = (() => {
     ctx.save();
     ctx.translate(oxR, oyR);
     drawHazardsFront(W, dt);       // CI 红光：在黑暗之上
+    drawLeakGlow(W);               // 内存泄漏：紫色光源，黑暗里也发光
     drawProbes(W);                 // console.log：飞行体 + 落点 5×5 边界 + 爆点
     drawOverlayMarks(W);           // commit / PR：穿黑暗可见
     drawHeisen(W);                 // 海森堡虫：黑暗里显形 / 被观测卡住时实画
@@ -1108,20 +1109,27 @@ window.RENDER = (() => {
 
   /* ---------------- 危险源 ---------------- */
   function drawHazardsBack(W, x0, y0, cols, rowsN) {
+  }
+  /* 内存泄漏 = 紫色光源：加色发光画在黑暗之上，圈多大就亮多大；world 里同步 stampLight 照亮地形 */
+  function drawLeakGlow(W) {
     for (const lk of W.leaks) {
       if (!lk.on) continue;
-      if (!W.seen[WORLD.idx(W, W.layer, Math.round(lk.x), Math.round(lk.y))] && !WORLD.observed(W, lk.x, lk.y)) continue;
-      const cx = (lk.x + 0.5) * TS, cy = (lk.y + 0.5) * TS, rr = lk.r * TS;
-      const g = ctx.createRadialGradient(cx, cy, rr * 0.2, cx, cy, rr);
-      g.addColorStop(0, "rgba(190,110,255,.34)");
+      const cx = (lk.x + 0.5) * TS, cy = (lk.y + 0.5) * TS, rr = Math.max(0.4, lk.r) * TS;
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      const g = ctx.createRadialGradient(cx, cy, rr * 0.1, cx, cy, rr);
+      g.addColorStop(0, "rgba(190,110,255,.42)");
+      g.addColorStop(0.6, "rgba(150,70,220,.22)");
       g.addColorStop(1, "rgba(120,40,180,0)");
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "rgba(230,190,255,.5)"; ctx.font = Math.floor(TS * 0.26) + "px monospace";
+      ctx.globalCompositeOperation = "source-over";
+      ctx.fillStyle = "rgba(230,190,255,.6)"; ctx.font = Math.floor(TS * 0.26) + "px monospace";
       for (let i = 0; i < 5; i++) {
         const a = time * 0.6 + i * 1.4, d = ((time * 12 + i * 40) % rr);
         ctx.fillText("0x" + (1000 + i * 37).toString(16), cx + Math.cos(a) * (rr - d) - 10, cy + Math.sin(a) * (rr - d));
       }
+      ctx.restore();
     }
   }
 
