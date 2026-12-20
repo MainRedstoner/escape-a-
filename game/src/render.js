@@ -1811,7 +1811,8 @@ window.RENDER = (() => {
     ctx.fillStyle = sub; ctx.font = "12px monospace";
     ctx.fillText("失败 → 回到上一个模块自动存档", view.w - 22, 44);
 
-    /* 极简平面：地板就是背景色；# 白墙、t 红方块、o 齿轮、P 用相位 1 的 PR 图标。 */
+    /* 极简平面：地板就是背景色；# 普通障碍内部是灰斜线、只在与非墙格交界处描白线；
+       t 红方块、o 齿轮、P 用相位 1 的 PR 图标。 */
     ctx.save();
     ctx.beginPath(); ctx.rect(0, headPad, view.w, areaH); ctx.clip();
     ctx.fillStyle = bg; ctx.fillRect(0, headPad, view.w, areaH);
@@ -1820,11 +1821,44 @@ window.RENDER = (() => {
     const sx0 = Math.max(0, Math.floor(camX)), sy0 = Math.max(0, Math.floor(camY));
     const sx1 = Math.min(w - 1, Math.ceil(camX + visCols) - 1);
     const sy1 = Math.min(h - 1, Math.ceil(camY + visRows) - 1);
+
+    /* 普通障碍内部：把可见墙格合成一条 clip path，再在整块裁剪区里画 45° 灰斜线。
+       斜线相位跟着镜头走，所以滚动视角时纹理不会在屏幕上滑动。 */
+    ctx.save();
+    ctx.beginPath();
+    for (let y = sy0; y <= sy1; y++) for (let x = sx0; x <= sx1; x++) {
+      if (WORLD.tile(W, x, y) !== "#") continue;
+      ctx.rect(ox + (x - camX) * cell, oy + (y - camY) * cell, cell, cell);
+    }
+    ctx.clip();
+    const hatchGap = Math.max(6, cell * 0.34);
+    const hatchShift = (((camX - camY) * cell) % hatchGap + hatchGap) % hatchGap;
+    ctx.beginPath();
+    for (let hx = -areaH - hatchGap * 2 + hatchShift; hx < view.w + hatchGap * 2; hx += hatchGap) {
+      ctx.moveTo(hx, headPad); ctx.lineTo(hx + areaH, headPad + areaH);
+    }
+    ctx.strokeStyle = "#59595f"; ctx.lineWidth = 1; ctx.stroke();
+    ctx.restore();
+
+    /* 普通障碍边界：只在墙格与非墙格交界的一侧画一条白线（相邻墙格之间不画）。 */
+    const wallAt = (x, y) => x >= 0 && y >= 0 && x < w && y < h && WORLD.tile(W, x, y) === "#";
+    ctx.save();
+    ctx.beginPath();
+    for (let y = Math.max(0, sy0 - 1); y <= Math.min(h - 1, sy1 + 1); y++)
+      for (let x = Math.max(0, sx0 - 1); x <= Math.min(w - 1, sx1 + 1); x++) {
+        if (WORLD.tile(W, x, y) !== "#") continue;
+        const px = ox + (x - camX) * cell, py = oy + (y - camY) * cell;
+        if (!wallAt(x, y - 1)) { ctx.moveTo(px, py); ctx.lineTo(px + cell, py); }
+        if (!wallAt(x, y + 1)) { ctx.moveTo(px, py + cell); ctx.lineTo(px + cell, py + cell); }
+        if (!wallAt(x - 1, y)) { ctx.moveTo(px, py); ctx.lineTo(px, py + cell); }
+        if (!wallAt(x + 1, y)) { ctx.moveTo(px + cell, py); ctx.lineTo(px + cell, py + cell); }
+      }
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 1.5; ctx.lineCap = "square"; ctx.stroke();
+    ctx.restore();
+
     for (let y = sy0; y <= sy1; y++) for (let x = sx0; x <= sx1; x++) {
       const ch = WORLD.tile(W, x, y), px = ox + (x - camX) * cell, py = oy + (y - camY) * cell;
-      if (ch === "#") {                     // 普通障碍：白色
-        ctx.fillStyle = "#ffffff"; ctx.fillRect(px - 0.5, py - 0.5, cell + 1, cell + 1);
-      } else if (ch === "t") {              // 可破坏障碍：红色方块
+      if (ch === "t") {                     // 可破坏障碍：红色方块
         ctx.fillStyle = red; ctx.fillRect(px + 2, py + 2, cell - 4, cell - 4);
       } else if (ch === "o") {              // 模块：齿轮
         snakeGear(px + cell / 2, py + cell / 2, cell * 0.37);
