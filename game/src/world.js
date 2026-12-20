@@ -89,6 +89,7 @@ window.WORLD = (() => {
   const SNAKE_REVERSE = { up: "down", down: "up", left: "right", right: "left" };
   const SNAKE_SHOT_CD = 10;
   const SNAKE_BULLET_T = 2;
+  const SNAKE_OPEN_WAIT_T = Math.round(2 * STEP_HZ);  // 相位 2 开局整体冻结 2 秒
 
   const keyOf = (L, x, y) => L + "," + x + "," + y;
 
@@ -1088,9 +1089,11 @@ window.WORLD = (() => {
     for (let i = 0; i < len; i++) body.push({ x: hx - dv.x * i, y: hy - dv.y * i });
     const stepEvery = Math.max(2, cfg.stepEvery || 9);
     const bugEvery = Math.max(2, cfg.bugEvery || 30);
+    const startT = Math.max(1, cfg.startT == null ? 24 : cfg.startT);
     return { body, dir, turns: [], grow: 0, growPer: Math.max(1, cfg.grow || 2),
              modules, imported: 0,
-             stepEvery, stepT: Math.max(1, cfg.startT == null ? 24 : cfg.startT),
+             stepEvery, stepT: startT,
+             introT: Math.max(0, SNAKE_OPEN_WAIT_T - startT),
              bugEvery, bugT: bugEvery,
              bullets: [], bulletT: 0, shotCd: 0, t: 0 };
   }
@@ -1105,15 +1108,33 @@ window.WORLD = (() => {
       if (g.body[i].x === x && g.body[i].y === y) return i;
     return -1;
   }
-  /** 撞了就是「失败」：不弹死亡界面、不记死亡次数，直接 restore 最近一次自动存档。 */
+  /* 蛇模式失败演出：闪红光 0.6s 消失 → 停 1s → 镜头用 1s 缓动到回档位置，再 restore。 */
+  const SNAKE_FAIL_FLASH_T = Math.round(0.6 * STEP_HZ);
+  const SNAKE_FAIL_WAIT_T = STEP_HZ;
+  const SNAKE_FAIL_PAN_T = STEP_HZ;
+
+  /** 撞了就是「失败」：不弹死亡界面、不记死亡次数；先闪红光，动画走完再 restore 最近一次自动存档。 */
   function snakeFail(W, why) {
     W.runStats.snakeFails++;
+    const g = W.snakeGame;
+    if (g && g.fail) return;             // 演出中冻结，不再重复触发
     let c = null;
     for (let i = W.commitLog.length - 1; i >= 0; i--) {
       if (!W.commitLog[i].stashed) { c = W.commitLog[i]; break; }
     }
-    sfx("fail");
     if (c && c.snap) {
+      sfx("fail");
+      if (g) {
+        let target = null;
+        try {
+          const o = JSON.parse(c.snap), b = o.snakeGame && o.snakeGame.body;
+          if (b && b[0]) target = { x: b[0].x, y: b[0].y };
+        } catch (e) {}
+        g.fail = { why: why, snap: c.snap, hash: c.hash, t: 0,
+                   flashT: SNAKE_FAIL_FLASH_T, waitT: SNAKE_FAIL_WAIT_T, panT: SNAKE_FAIL_PAN_T,
+                   target: target || { x: g.body[0].x, y: g.body[0].y } };
+        return;
+      }
       restore(W, c.snap);
       toast(W, "导入失败：" + why + " —— 回到上一个自动存档（" + c.hash + "）", "bad");
       note(W, "蟒蛇导入失败：" + why);
@@ -1224,6 +1245,17 @@ window.WORLD = (() => {
   function tickSnakeGame(W) {
     const g = W.snakeGame, I = U.Input;
     if (!g) return;
+    if (g.introT > 0) { g.introT--; return; }
+    if (g.fail) {
+      const f = g.fail;
+      f.t++;
+      if (f.t >= f.flashT + f.waitT + f.panT) {
+        restore(W, f.snap);
+        toast(W, "导入失败：" + f.why + " —— 回到上一个自动存档（" + f.hash + "）", "bad");
+        note(W, "蟒蛇导入失败：" + f.why);
+      }
+      return;
+    }
     g.t++;
     for (const nm of SNAKE_ORDER) if (I.hit(nm)) snakeQueueTurn(g, nm);
     if (g.shotCd > 0) g.shotCd--;

@@ -1779,10 +1779,25 @@ window.RENDER = (() => {
     const visCols = Math.min(w, Math.max(1, Math.floor(view.w / cell)));
     const visRows = Math.min(h, Math.max(1, Math.floor(areaH / cell)));
     const hd = g.body[0];
-    const tx = U.clamp(hd.x + 0.5 - visCols / 2, 0, Math.max(0, w - visCols));
-    const ty = U.clamp(hd.y + 0.5 - visRows / 2, 0, Math.max(0, h - visRows));
+    const fail = g.fail || null;
+    const flashOn = !!fail && fail.t < fail.flashT;
+    const panning = !!(fail && fail.t >= fail.flashT + fail.waitT);
+    const look = panning && fail.target ? fail.target : hd;
+    const tx = U.clamp(look.x + 0.5 - visCols / 2, 0, Math.max(0, w - visCols));
+    const ty = U.clamp(look.y + 0.5 - visRows / 2, 0, Math.max(0, h - visRows));
     if (!snakeCam || snakeCam.g !== g || snakeCam.cols !== visCols || snakeCam.rows !== visRows) {
-      snakeCam = { g, x: tx, y: ty, cols: visCols, rows: visRows };
+      snakeCam = { g, x: tx, y: ty, cols: visCols, rows: visRows, panRef: null };
+    } else if (panning) {
+      /* 失败演出：停 1s 后，从当前镜头位置用 1s 缓动到「回档头所在」的目标镜头。 */
+      if (snakeCam.panRef !== fail) {
+        snakeCam.panRef = fail;
+        snakeCam.panFromX = snakeCam.x; snakeCam.panFromY = snakeCam.y;
+        snakeCam.panToX = tx; snakeCam.panToY = ty;
+      }
+      const p = U.clamp((fail.t - fail.flashT - fail.waitT) / fail.panT, 0, 1);
+      const e = p * p * (3 - 2 * p);
+      snakeCam.x = snakeCam.panFromX + (snakeCam.panToX - snakeCam.panFromX) * e;
+      snakeCam.y = snakeCam.panFromY + (snakeCam.panToY - snakeCam.panFromY) * e;
     } else {
       const k = Math.min(1, Math.max(0, dt || 0) * 12);
       snakeCam.x += (tx - snakeCam.x) * k;
@@ -1876,8 +1891,8 @@ window.RENDER = (() => {
       }
     }
 
-    /* 发射中的子弹：白色小圆点。 */
-    for (const b of g.bullets) {
+    /* 发射中的子弹：白色小圆点（失败演出期间藏起来）。 */
+    if (!fail) for (const b of g.bullets) {
       const x = ox + (b.x - camX + 0.5) * cell, y = oy + (b.y - camY + 0.5) * cell;
       ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(x, y, Math.max(2, cell * 0.12), 0, Math.PI * 2); ctx.fill();
     }
@@ -1890,53 +1905,68 @@ window.RENDER = (() => {
 
     /* 蟒蛇：所有格子用同一个 #306998。所有格子合进同一条 path 一次填充，
        相邻格子之间不会出现抗锯齿接缝；再用同一条 path 向四周偏移几像素填一圈当描边。
-       身体中段是方块，只有头 / 尾朝外的那侧圆角。 */
-    const n = g.body.length, R = cell * 0.22;
-    const radiiAt = i => {
-      if (n < 2) return 0;
-      let dx = 0, dy = 0;
-      if (i === 0) { dx = g.body[0].x - g.body[1].x; dy = g.body[0].y - g.body[1].y; }
-      else if (i === n - 1) { dx = g.body[n - 1].x - g.body[n - 2].x; dy = g.body[n - 1].y - g.body[n - 2].y; }
-      else return 0;
-      if (dx === 1) return [0, R, R, 0];
-      if (dx === -1) return [R, 0, 0, R];
-      if (dy === -1) return [R, R, 0, 0];
-      if (dy === 1) return [0, 0, R, R];
-      return 0;
-    };
-    ctx.save();
-    const addBodyPath = () => {
-      for (let i = 0; i < n; i++) {
-        const b = g.body[i];
-        const px = ox + (b.x - camX) * cell, py = oy + (b.y - camY) * cell;
-        const rad = radiiAt(i);
-        if (ctx.roundRect && rad) ctx.roundRect(px, py, cell, cell, rad);
-        else ctx.rect(px, py, cell, cell);
+       身体中段是方块，只有头 / 尾朝外的那侧圆角。
+       失败演出：先闪红光并淡出，0.6s 后蛇影消失；等镜头 1s 缓动到回档位置后才 restore。 */
+    if (!fail || flashOn) {
+      const n = g.body.length, R = cell * 0.22;
+      const radiiAt = i => {
+        if (n < 2) return 0;
+        let dx = 0, dy = 0;
+        if (i === 0) { dx = g.body[0].x - g.body[1].x; dy = g.body[0].y - g.body[1].y; }
+        else if (i === n - 1) { dx = g.body[n - 1].x - g.body[n - 2].x; dy = g.body[n - 1].y - g.body[n - 2].y; }
+        else return 0;
+        if (dx === 1) return [0, R, R, 0];
+        if (dx === -1) return [R, 0, 0, R];
+        if (dy === -1) return [R, R, 0, 0];
+        if (dy === 1) return [0, 0, R, R];
+        return 0;
+      };
+      ctx.save();
+      const addBodyPath = () => {
+        for (let i = 0; i < n; i++) {
+          const b = g.body[i];
+          const px = ox + (b.x - camX) * cell, py = oy + (b.y - camY) * cell;
+          const rad = radiiAt(i);
+          if (ctx.roundRect && rad) ctx.roundRect(px, py, cell, cell, rad);
+          else ctx.rect(px, py, cell, cell);
+        }
+      };
+      let flashBlink = false;
+      if (flashOn) {
+        const u = Math.min(1, Math.max(0, fail.t / fail.flashT));
+        flashBlink = Math.floor(fail.t / 6) % 2 === 0;
+        ctx.globalAlpha = Math.max(0, Math.min(1, (1 - u) * 2.2));
+        ctx.save();
+        ctx.shadowColor = "rgba(255,64,64,.95)";
+        ctx.shadowBlur = cell * (flashBlink ? 0.70 : 0.28);
+        ctx.fillStyle = "#ff4d4f";
+        ctx.beginPath(); addBodyPath(); ctx.fill();
+        ctx.restore();
       }
-    };
-    const ow = Math.max(1.2, cell * 0.055);
-    ctx.fillStyle = "#e6e6e9";
-    for (const [ox2, oy2] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      ctx.save(); ctx.translate(ox2 * ow, oy2 * ow);
-      ctx.beginPath(); addBodyPath(); ctx.fill();
+      const ow = Math.max(1.2, cell * 0.055);
+      ctx.fillStyle = flashOn ? (flashBlink ? "#ffc5c5" : "#9c7777") : "#e6e6e9";
+      for (const [ox2, oy2] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        ctx.save(); ctx.translate(ox2 * ow, oy2 * ow);
+        ctx.beginPath(); addBodyPath(); ctx.fill();
+        ctx.restore();
+      }
+      ctx.beginPath(); addBodyPath();
+      ctx.fillStyle = flashOn ? (flashBlink ? "#ff4d4f" : "#c73b42") : blue;
+      ctx.fill();                          // 同一条 path 一次填充：没有内部接缝
+      const dv = WORLD.SNAKE_DIRS[g.turns.length ? g.turns[0] : g.dir];
+      if (dv) {
+        const hx = ox + (hd.x - camX + 0.5) * cell, hy = oy + (hd.y - camY + 0.5) * cell;
+        const ex = -dv.y, ey = dv.x;
+        ctx.fillStyle = "#ffffff";
+        for (const s of [-1, 1]) {
+          ctx.beginPath();
+          ctx.arc(hx + dv.x * cell * 0.18 + ex * s * cell * 0.16,
+                  hy + dv.y * cell * 0.18 + ey * s * cell * 0.16,
+                  Math.max(1.4, cell * 0.072), 0, Math.PI * 2); ctx.fill();
+        }
+      }
       ctx.restore();
     }
-    ctx.beginPath(); addBodyPath();
-    ctx.fillStyle = blue;
-    ctx.fill();                          // 同一条 path 一次填充：没有内部接缝
-    const dv = WORLD.SNAKE_DIRS[g.turns.length ? g.turns[0] : g.dir];
-    if (dv) {
-      const hx = ox + (hd.x - camX + 0.5) * cell, hy = oy + (hd.y - camY + 0.5) * cell;
-      const ex = -dv.y, ey = dv.x;
-      ctx.fillStyle = "#ffffff";
-      for (const s of [-1, 1]) {
-        ctx.beginPath();
-        ctx.arc(hx + dv.x * cell * 0.18 + ex * s * cell * 0.16,
-                hy + dv.y * cell * 0.18 + ey * s * cell * 0.16,
-                Math.max(1.4, cell * 0.072), 0, Math.PI * 2); ctx.fill();
-      }
-    }
-    ctx.restore();
     ctx.restore();                       // 结束镜头裁剪
 
     /* 小地图：灰色线条 + 金色齿轮 + 红虫 + 蓝蛇头，保持极简单色。 */
@@ -1957,7 +1987,7 @@ window.RENDER = (() => {
       ctx.strokeStyle = "rgba(242,242,242,.55)"; ctx.lineWidth = 1;
       ctx.strokeRect(mx + camX * msx, my + camY * msy, visCols * msx, visRows * msy);
       for (const b of W.bugs) { ctx.fillStyle = red; ctx.fillRect(mx + b.x * msx - 1, my + b.y * msy - 1, 3, 3); }
-      ctx.fillStyle = "#5aa1d6"; ctx.fillRect(mx + hd.x * msx - 1, my + hd.y * msy - 1, 3, 3);
+      if (!fail || flashOn) { ctx.fillStyle = flashOn ? "#ff4d4f" : "#5aa1d6"; ctx.fillRect(mx + hd.x * msx - 1, my + hd.y * msy - 1, 3, 3); }
       ctx.restore();
     }
 
