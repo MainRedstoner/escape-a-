@@ -98,7 +98,7 @@ python tools/test_save_server.py        # 存档服务冒烟测试，必须"全�
   别自作主张 `gh pr create`，也别在收尾时问「要不要开 PR」——默认不需要。
 - **日常开发统一走 `dev`。** `dev` 是随时可玩的集成分支（不设保护，可以直接推），
   功能分支从它开、做完合回它：`git switch -c <branch> dev` → 提交 → `git merge --no-ff <branch>` 回 `dev` → 推 `dev`。
-  GitHub Pages 挂在 `dev` 上（`https://mainredstoner.github.io/escape-a-/`），刷新就是最新版；
+  GitHub Pages 挂在 `main` 上（`https://mainredstoner.github.io/escape-a-/`），随发版更新；
   只有发版才把 `dev` 合进 `main`（见下面 PR 那条）。
 - **`main` 必须始终干净可玩。** 不直接在 `main` 上提交，也不在本地把分支直接合进 `main`；所有开发在分支上进行，进 `main` 只走 PR。
   GitHub 上的 `main` 由 ruleset 护着：禁止强推 / 删除，只能走 PR 且 CI 要绿。本地的 `main` 不受这层约束，规矩一样。
