@@ -40,8 +40,8 @@ window.ACHIEVE = (() => {
       desc: "通关时从未用过 console",
       test: (W, st) => (st.logUses || 0) === 0 },
     { id: "speedrun", name: "速通玩家",
-      desc: "通关前不曾死亡，且处理内存泄漏时不曾失败",
-      test: (W, st) => (st.deaths || 0) === 0 && (st.leakFails || 0) === 0 }
+      desc: "通关前不曾死亡，处理内存泄漏和蛇模式导入时都不曾失败",
+      test: (W, st) => (st.deaths || 0) === 0 && (st.leakFails || 0) === 0 && (st.snakeFails || 0) === 0 }
   ];
 
   /** 本关可得的成就，带 got 标记；只在通关瞬间算一次，不记忆、不落盘。 */

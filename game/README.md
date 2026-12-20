@@ -194,7 +194,7 @@ URL 参数：`game/index.html?level=3` 直跳某关简报（未解锁会被拽�
 ## 七、成就（每关独立，仅这一局有效）
 
 通关弹窗（最后一关是全通弹窗）里显示本关成就：这一局拿到的亮起，没拿到的灰着。判定在
-`ACHIEVE.forLevel(W)`，**不写 GSAVE**；计数来自 `W.runStats`（`deaths / leakFails / crawlerTriggers /
+`ACHIEVE.forLevel(W)`，**不写 GSAVE**；计数来自 `W.runStats`（`deaths / leakFails / snakeFails / crawlerTriggers /
 logUses / manualCommits / depsSolved / legacyTests / timerDefuses`），它在 `SNAP_SKIP` 里：回档不会洗掉「曾经做过」，重进关卡则归零。
 
 | 成就 | 适用范围 | 条件 |
@@ -209,7 +209,7 @@ logUses / manualCommits / depsSolved / legacyTests / timerDefuses`），它在 `
 | Segmentation fault | l5 | 排雷曾经失败过（`leakFails > 0`） |
 | 一网打尽 | 全部 | 没有手动落过 commit（`manualCommits === 0`；系统 init / 相位传送不算） |
 | (no output) | 全部 | 没丢过 console.log 探针（`logUses === 0`） |
-| 速通玩家 | 全部 | `deaths === 0 && leakFails === 0` |
+| 速通玩家 | 全部 | `deaths === 0 && leakFails === 0 && snakeFails === 0`（蛇模式导入失败也算） |
 
 ## 八、以后怎么接进视觉小说
 

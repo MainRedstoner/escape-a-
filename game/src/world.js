@@ -325,7 +325,7 @@ window.WORLD = (() => {
       tools: { test: (lv.tools && lv.tools.test) || 0 },
       commitLog: [], entropy: 0, reverted: 0, kills: 0, seenKinds: {},
       /* 本局统计：只给通关时的成就判定用。不进快照（回档不抹掉「曾经」），重进关卡重新归零。 */
-      runStats: { deaths: 0, leakFails: 0, crawlerTriggers: 0, logUses: 0, manualCommits: 0, depsSolved: 0, legacyTests: 0, timerDefuses: 0 },
+      runStats: { deaths: 0, leakFails: 0, snakeFails: 0, crawlerTriggers: 0, logUses: 0, manualCommits: 0, depsSolved: 0, legacyTests: 0, timerDefuses: 0 },
       tick: 0, seed: opts.seed || (1234 + li * 77), rng: U.rngNew(opts.seed || (1234 + li * 77)),
       fired: {}, notes: [], toasts: [], flags: {}, tutFlags: {}, tutStep: 0,
       tutArm: 0, talkStep: 0, talkLine: 0,
@@ -1107,6 +1107,7 @@ window.WORLD = (() => {
   }
   /** 撞了就是「失败」：不弹死亡界面、不记死亡次数，直接 restore 最近一次自动存档。 */
   function snakeFail(W, why) {
+    W.runStats.snakeFails++;
     let c = null;
     for (let i = W.commitLog.length - 1; i >= 0; i--) {
       if (!W.commitLog[i].stashed) { c = W.commitLog[i]; break; }
