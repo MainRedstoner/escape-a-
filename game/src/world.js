@@ -1838,6 +1838,7 @@ window.WORLD = (() => {
     updateLight(W);
     W.tick++;
     fire(W, "tick");
+    runDialogs(W);
     runTut(W);
   }
 
