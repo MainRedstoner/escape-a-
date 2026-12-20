@@ -189,22 +189,6 @@ window.BUGFIX = (() => {
   }
 
   /* ---------------- 关卡进出 ---------------- */
-  function freshKinds(lv) {
-    const cod = GSAVE.load().codex || {};
-    const out = [];
-    for (const s of (lv.bugs || [])) {
-      if (!cod[s.kind] && BUGS.get(s.kind) && out.indexOf("新甲虫：" + BUGS.get(s.kind).label) < 0) out.push("新甲虫：" + BUGS.get(s.kind).label);
-    }
-    if ((lv.mode || "top") === "side") out.push("新视角：横版 —— 有重力，A / D 跑、W / ↑ 跳，脚下没东西会掉");
-    if (lv.fog && lv.fog.r) out.push("新黑暗：光圈只有 " + lv.fog.r + " 格，记忆只亮 " + (lv.fog.mem || 60) + " 秒");
-    const foes = [];
-    if (lv.ci) foes.push("CI 红光（每两秒熄一次）");
-    if (lv.leak) foes.push("内存泄漏");
-    if (lv.ghosts) foes.push("你自己的 history");
-    if (foes.length) out.push("新对手：" + foes.join(" / "));
-    return out;
-  }
-
   /** 关卡数据改版断路器：level.rev 变了，旧 commit 快照和旧教学进度全部作废。
    *  不做这一步的话，重做第 1 关地图后，老玩家会从旧快照里恢复出一张已经不存在的图。 */
   function syncLevelRev(lv) {
@@ -338,7 +322,7 @@ window.BUGFIX = (() => {
     const lv = LEVELS[li];
     state = "brief";
     syncLevelRev(lv);                 // 改过版的关卡不再恢复旧快照
-    UI.brief(lv, freshKinds(lv));
+    UI.brief(lv);
     const saved = GSAVE.commits(lv.id);
     UI.briefLabel(saved.length ? "继续（Enter）· 已有 " + saved.length + " 个 commit" : "进入（Enter）");
     UI.show("m-brief");

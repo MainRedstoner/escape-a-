@@ -1324,17 +1324,10 @@ window.RENDER = (() => {
     if (W.flags.scrambled > 0) {
       ctx.fillStyle = "rgba(120,255,200,.06)";
       for (let i = 0; i < 6; i++) ctx.fillRect(0, (time * 200 + i * 40) % view.h, view.w, 2);
-      ctx.fillStyle = "#8effc8"; ctx.font = "bold 14px monospace"; ctx.textAlign = "left";
-      ctx.fillText("键盘被改了：" + (W.flags.scrambled / WORLD.STEP_HZ).toFixed(1) + "s 后恢复", 12, 20);
     }
 
     if (W.player.dead) {
       ctx.fillStyle = "rgba(60,0,0,.45)"; ctx.fillRect(0, 0, view.w, view.h);
-      ctx.fillStyle = "rgba(255,90,80,.85)";
-      ctx.font = "bold " + Math.floor(view.h * 0.14) + "px monospace";
-      ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      const glitchOff = REDUCED ? 0 : Math.sin(time * 30) * 4;
-      ctx.fillText("BUG", view.w / 2 + glitchOff, view.h / 2);
     }
   }
 
@@ -1702,13 +1695,14 @@ window.RENDER = (() => {
   function drawOOM(W) {
     const o2 = W.flags.o2 || 0;
     if (o2 <= 0 || W.leakGame) return;
-    const p = W.player, left = Math.max(0, WORLD.OOM_LIMIT - o2);
+    const p = W.player, left = Math.max(0, WORLD.OOM_LIMIT - o2), total = Math.max(0.01, WORLD.OOM_LIMIT);
     const x = p.x * TS, y = (p.y - 0.9) * TS;
+    const bw = TS * 0.8, bh = 4;
     ctx.save();
-    ctx.font = "bold " + Math.floor(TS * 0.4) + "px monospace";
-    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillStyle = "rgba(255,255,255,.16)";
+    ctx.fillRect(x - bw / 2, y - bh, bw, bh);
     ctx.fillStyle = left < 1 ? "#ff5a5a" : "#ffb04a";
-    ctx.fillText("OOM " + left.toFixed(1), x, y);
+    ctx.fillRect(x - bw / 2, y - bh, bw * Math.min(1, left / total), bh);
     ctx.restore();
   }
   function drawLeakGame(W, dt) {
@@ -1720,11 +1714,8 @@ window.RENDER = (() => {
     const ox = Math.floor((view.w - grid) / 2), oy = Math.floor((view.h - grid) / 2);
     ctx.save();
     ctx.fillStyle = "rgba(4,6,12,.72)"; ctx.fillRect(0, 0, view.w, view.h);
-    ctx.fillStyle = "rgba(16,20,34,.95)"; ctx.fillRect(ox - 16, oy - 44, grid + 32, grid + 76);
-    ctx.strokeStyle = "#c77dff"; ctx.lineWidth = 2; ctx.strokeRect(ox - 16, oy - 44, grid + 32, grid + 76);
-    ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillStyle = "#e6c6ff"; ctx.font = "bold " + Math.floor(cell * 0.42) + "px monospace";
-    ctx.fillText("内存泄漏 · 排雷  轮 " + Math.min(g.round + 1, LG.ROUNDS) + "/" + LG.ROUNDS, view.w / 2, oy - 24);
+    ctx.fillStyle = "rgba(16,20,34,.95)"; ctx.fillRect(ox - 16, oy - 16, grid + 32, grid + 32);
+    ctx.strokeStyle = "#c77dff"; ctx.lineWidth = 2; ctx.strokeRect(ox - 16, oy - 16, grid + 32, grid + 32);
     // 格子 + 安全区
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const px = ox + x * cell, py = oy + y * cell;
@@ -1761,14 +1752,6 @@ window.RENDER = (() => {
     ctx.fillStyle = "#7fd4ff"; tracePtr(cxp, cyp, ps); ctx.fill();
     ctx.shadowBlur = 0; ctx.strokeStyle = "#062033"; ctx.lineWidth = Math.max(1.5, cell * 0.035); ctx.stroke();
     ctx.restore();
-    // 阶段 + 倒计时
-    const free = g.phase === "free";
-    const remain = free ? Math.max(0, LG.FREE - g.t) : Math.max(0, LG.LIMIT[g.round] - g.t);
-    ctx.font = "bold " + Math.floor(cell * 0.4) + "px monospace";
-    ctx.fillStyle = free ? "#9cc8ff" : "#8effb6";
-    ctx.fillText(free ? "自由活动 " + remain.toFixed(1) + "s"
-      : "停进 " + g.safe.w + "×" + g.safe.h + " 安全区！" + remain.toFixed(1) + "s",
-      view.w / 2, oy + grid + 18);
     ctx.restore();
   }
 
@@ -1777,7 +1760,7 @@ window.RENDER = (() => {
     const g = W.snakeGame;
     if (!g) return;
     const w = W.w, h = W.h;
-    const headPad = 58, footPad = 38, areaH = view.h - headPad - footPad;
+    const headPad = 10, footPad = 10, areaH = view.h - headPad - footPad;
     const smallMap = w <= 40 && h <= 24;
     const cell = smallMap
       ? Math.max(12, Math.floor(Math.min((view.w - 48) / w, areaH / h)))
@@ -1813,25 +1796,10 @@ window.RENDER = (() => {
     const ox = Math.floor((view.w - visCols * cell) / 2);
     const oy = headPad + Math.floor((areaH - visRows * cell) / 2);
 
-    const bg = "#151517", fg = "#f2f2f2", sub = "#8e8e93";
+    const bg = "#151517", fg = "#f2f2f2";
     const blue = "#306998", red = "#e5484d", yellow = "#ffd43b";
     ctx.save();
     ctx.fillStyle = bg; ctx.fillRect(0, 0, view.w, view.h);
-    const good = W.phaseKind === "good";
-    const hs = Math.max(12, Math.min(19, Math.floor(view.w / 44)));
-    ctx.textBaseline = "middle";
-    ctx.textAlign = "left";
-    ctx.fillStyle = fg; ctx.font = "bold " + hs + "px monospace";
-    ctx.fillText(good ? "模块导入" : "模块导入 · 迷宫", 22, 25);
-    ctx.font = "12px monospace"; ctx.fillStyle = sub;
-    ctx.fillText(good ? "依赖已通 · 不用转向，自动走到头 · 方向键 / WASD 可接管"
-      : "方向键 / WASD 转向 · H / J / K 朝蛇头前方开火", 22, 44);
-    ctx.textAlign = "right";
-    ctx.fillStyle = fg; ctx.font = "bold " + Math.max(12, hs - 3) + "px monospace";
-    ctx.fillText("模块 " + g.imported + " / " + g.modules.length + "   蛇长 " + (g.body.length + g.grow), view.w - 22, 25);
-    ctx.fillStyle = sub; ctx.font = "12px monospace";
-    ctx.fillText("失败 → 回到上一个模块自动存档", view.w - 22, 44);
-
     /* 极简平面：地板就是背景色；# 普通障碍内部是灰斜线、只在与非墙格交界处描白线；
        t 红方块、o 齿轮、P 用相位 1 的 PR 图标。 */
     ctx.save();
@@ -1980,10 +1948,8 @@ window.RENDER = (() => {
       const mw = Math.min(100, w), mh = Math.round(mw * h / w);
       const mx = view.w - mw - 18, my = headPad + 10, msx = mw / w, msy = mh / h;
       ctx.save();
-      ctx.fillStyle = "rgba(21,21,23,.86)"; ctx.fillRect(mx - 6, my - 6, mw + 12, mh + 18);
-      ctx.strokeStyle = "#3a3a3f"; ctx.lineWidth = 1; ctx.strokeRect(mx - 5.5, my - 5.5, mw + 11, mh + 17);
-      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.fillStyle = sub; ctx.font = "10px monospace";
-      ctx.fillText("MAP " + w + "×" + h, mx, my - 10);
+      ctx.fillStyle = "rgba(21,21,23,.86)"; ctx.fillRect(mx - 6, my - 6, mw + 12, mh + 12);
+      ctx.strokeStyle = "#3a3a3f"; ctx.lineWidth = 1; ctx.strokeRect(mx - 5.5, my - 5.5, mw + 11, mh + 11);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const ch = WORLD.tile(W, x, y);
         if (ch === "#") continue;
@@ -1997,12 +1963,6 @@ window.RENDER = (() => {
       ctx.restore();
     }
 
-    /* 底部操作提示 */
-    ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.font = "12px monospace"; ctx.fillStyle = sub;
-    ctx.fillText(good
-      ? "方向键 / WASD 可转向 · 不操作也会自动走到头 · 每个模块自动存档"
-      : "H / J / K = 开火打掉红色方块或甲虫 · 甲虫撞到蛇身会被修复 · 方向键 / WASD 转向",
-      view.w / 2, view.h - 16);
     ctx.restore();
   }
 

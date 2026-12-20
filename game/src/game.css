@@ -556,6 +556,9 @@ button.gf-btn:disabled { opacity: .4; cursor: not-allowed; }
   .gf-talk-text { font-size: 13px; min-height: 2.8em; }
 }
 
+/* 游戏内字幕一律不显示：HUD / 按键提示 / 飘字 / 对白。菜单与关卡简报不在此列。 */
+#gf-hud, #gf-hint, #gf-toasts, #gf-talk { display: none !important; }
+
 /* ============================================================
  * 其他界面统一美化（gf-ui-card）—— 标题卡之外的弹窗
  * ============================================================ */
