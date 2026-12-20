@@ -418,7 +418,7 @@ window.GAME_LEVELS = [
    * rev=2 删掉测试门禁（地图变）与 cherry-pick 事件（事件下标错位）—— 旧快照作废。
    * ============================================================ */
   {
-    id: "l5", rev: 6, name: "第 5 关 · 流水线", mode: "side", w: 38, h: 18,
+    id: "l5", rev: 7, name: "第 5 关 · 流水线", mode: "side", w: 38, h: 18,
     brief: "这座山开始自己跑起来了：内存泄漏在涨，CI 在扫。\n下层是另一套虫群，跳板 + 单杠是唯一的上行路。",
     fog: { r: 3.8, mem: 20 },
     tools: { test: 3 },
@@ -451,7 +451,9 @@ window.GAME_LEVELS = [
       { at: [24, 14], kind: "chase" },
       { at: [12, 14], kind: "legacy", dir: "h" },
       { at: [24, 7], kind: "timer" },
-      { at: [32, 10], kind: "breeder" }
+      /* 繁殖虫放下层：CI 免疫后它的卵会孵成一片，搁在 PR 旁会把门口堵死；
+         下层有重力隔着，卵孵的虫爬不上主路，玩家下去先清它即可 */
+      { at: [30, 14], kind: "breeder" }
     ],
     belts: [{ at: [30, 10], dir: "e" }, { at: [31, 10], dir: "e" }],
     leak: [{ at: [10, 14], rate: 9, grow: 1.2, r0: 1, cap: 6 }, { at: [25, 14], rate: 22, grow: 0.6, r0: 0.5, cap: 3.5 }],
