@@ -132,6 +132,7 @@ URL 参数：`game/index.html?level=3` 直跳某关简报（未解锁会被拽�
    与旧教学进度丢掉，避免从一张已经不存在的旧地图快照里恢复。
 2. 想加新地块就改 `tiles.js`，新虫种就改 `bugs.js` —— 两边都要给 `hint`，图鉴会自动长出来。
    横版里的虫可以写 `range: 2` 围着出生点巡逻（不带就是全图走）；爬墙虫只在 `mode:"side"` 生成。
+   **繁殖虫只放俯视（`mode:"top"`）**：横版重力下卵乱孵会堵路，`validate_game.py` 会抓横版 breeder。
 3. 阴间脚本写在 `events[]` 里（`when: tick|onEnter|onKillKind|onRevert|onCommit|onBug|onPr`）。
    动作白名单：`msg / spawn / blackout / scramble / unscramble / fakePr / snakes`（改 `world.js` 的 `act1()`
    要同步 `tools/validate_game.py` 的 `ACTS`）。`when:"tick"` 的 `at` 是**秒数**；动作自带的坐标一律塞进

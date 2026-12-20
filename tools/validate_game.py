@@ -290,6 +290,8 @@ def check(lv):
             ch = rows[by][bx]
             if ch in "#w":
                 ps.append(Prob(rid, f"虫生在墙里：{kind} @({bx},{by}) 是 {ch!r}"))
+        if kind == "breeder" and mode == "side":
+            ps.append(Prob(rid, f"横版不放繁殖虫：breeder @({bx},{by}) —— 卵在重力下乱孵会堵路，繁殖虫只放俯视"))
         if kind in RECUR_KINDS:
             recurl += 1
 
