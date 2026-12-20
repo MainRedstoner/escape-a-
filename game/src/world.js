@@ -67,11 +67,12 @@ window.WORLD = (() => {
   function bindLevels(ref) { LEVELS = ref; }
 
   /* ---------------- 内存泄漏 · 指针排雷（8x8 内部小游戏） ----------------
-   * 外圈：泄漏源长大、站进去 3 秒 OOM；源旁有个躲避玩家的指针，碰到它进入内部。
+   * 外圈：泄漏源长大、站进去 5 秒 OOM；源旁有个躲避玩家的指针，碰到它进入内部。
    * 内部：8x8 矩阵操作指针，每轮「自由 3 秒 → 高亮安全区 → 2 秒内站进去」，
-   * 连续完成 LG.ROUNDS 轮解除泄漏；失败则退回外圈、重置 OOM 并在附近召一只虫。 */
+   * 连续完成 LG.ROUNDS 轮解除泄漏；失败则退回外圈、重置 OOM，并让指针先忽略碰撞 2 秒再恢复。 */
   const LG = { SIZE: 8, ROUNDS: 3, FREE: 3, SAFE: 2, SAFE_W: 2, SAFE_H: 2 };
   const OOM_LIMIT = 5;   // 站在泄漏圈里多少秒 OOM（圈会涨大，留够跑出去的时间）
+  const PTR_GRACE = 2;   // 排雷失败被甩出来后，指针忽略玩家碰撞的秒数（别当场又被吸回内部）
 
   const keyOf = (L, x, y) => L + "," + x + "," + y;
 
@@ -382,7 +383,7 @@ window.WORLD = (() => {
     }
     for (const c of (lv.ci || [])) W.bands.push(mkBand(c));
     for (const l of (lv.leak || [])) W.leaks.push({ x: l.at[0], y: l.at[1], r: l.r0 || 0.5, rate: l.rate || 8, grow: l.grow || 1, cap: l.cap || null, ticks: 0, on: true,
-      ptr: { x: l.at[0] + 0.5 + (l.r0 || 0.5) + 1.2, y: l.at[1] + 0.5, a: 0 } });
+      ptr: { x: l.at[0] + 0.5 + (l.r0 || 0.5) + 1.2, y: l.at[1] + 0.5, a: 0, cool: 0 } });
     for (const g of (lv.ghosts || [])) W.ghosts.push({ i: 0, x: g.at[0], y: g.at[1], lag: Math.round((g.lag || 5) * STEP_HZ), speed: g.speed || 1, on: !!lv.ghostTrail });
     if (lv.ghostTrail) W.flags.trailOn = true;
 
@@ -850,7 +851,10 @@ window.WORLD = (() => {
     W.phase = W.phase || 0;
     W.snakes = W.snakes || null;
     W.leakGame = W.leakGame || null;
-    for (const lk of (W.leaks || [])) if (!lk.ptr) lk.ptr = { x: lk.x + 0.5 + lk.r + 1.2, y: lk.y + 0.5, a: 0 };
+    for (const lk of (W.leaks || [])) {
+      if (!lk.ptr) lk.ptr = { x: lk.x + 0.5 + lk.r + 1.2, y: lk.y + 0.5, a: 0, cool: 0 };
+      if (lk.ptr.cool == null) lk.ptr.cool = 0;
+    }
     W.mutatePts = W.mutatePts || [];
     W.curDialog = -1; W.talkLine = 0; W.tutArm = 0;
     syncCell(W.player);
@@ -954,7 +958,9 @@ window.WORLD = (() => {
     tx = U.clamp(tx, 0.5, W.w - 0.5); ty = U.clamp(ty, 0.5, W.h - 0.5);
     const k = Math.min(1, DT * 2.5);
     pt.x += (tx - pt.x) * k; pt.y += (ty - pt.y) * k;
-    return U.dist(p.x, p.y, pt.x, pt.y) < 1.3;
+    /* 刚失败被甩出来时，指针照常游走但暂时不与玩家相撞；2 秒后恢复进入 */
+    if (pt.cool > 0) pt.cool = Math.max(0, pt.cool - DT);
+    return !(pt.cool > 0) && U.dist(p.x, p.y, pt.x, pt.y) < 1.3;
   }
   function enterLeakGame(W, li) {
     W.leakGame = { li, round: 0, phase: "free", t: 0, ptr: { x: 3, y: 3 }, safe: null };
@@ -991,6 +997,8 @@ window.WORLD = (() => {
     }
   }
   function failLeakGame(W) {
+    const g = W.leakGame, lk = g ? W.leaks[g.li] : null;
+    if (lk && lk.ptr) lk.ptr.cool = PTR_GRACE;        // 给玩家 2 秒离开，别马上又被指针吸进去
     W.leakGame = null; W.flags.o2 = 0;
     const p = W.player;
     p.inv = Math.max(p.inv, 1.2);                      // 出来别被贴脸秒
