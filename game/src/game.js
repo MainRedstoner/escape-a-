@@ -34,6 +34,8 @@ window.BUGFIX = (() => {
   /* ?perf=1：右上角显示实测帧率与 RENDER.draw 耗时（只读，不碰玩法） */
   const perfOn = params.perf != null && !/^(0|off|no)$/i.test(params.perf);
   let perfEl = null, perfN = 0, perfDraw = 0, perfT = 0;
+  /* 判定箱调试只认 ?box=1：初始是否显示、B 键能不能切换都由它决定。 */
+  const boxDev = params.box === "1";
   function perfFrame(dt, drawMs) {
     if (!perfOn) return;
     if (!perfEl) perfEl = document.getElementById("gf-perf");
@@ -73,7 +75,7 @@ window.BUGFIX = (() => {
   }
   function init(app) {
     mounted = app;
-    RENDER.debugBox(params.box != null && !/^(0|off|no)$/i.test(params.box));
+    RENDER.debugBox(boxDev);
 
     UI.init(ctl);
     if (window.GTOUCH) GTOUCH.init();       // 触屏控件层（?touch=1 可强开，仅叠 DOM，不碰存档）
@@ -88,6 +90,16 @@ window.BUGFIX = (() => {
     if (document.getElementById("gf-m-title")) ctl.openTitle();
     else { state = "brief"; ctl.enterLevel(); }   // 宿主只给了 canvas：跳过弹窗壳，直接可玩
     if (params.level && /^[1-9]\d*$/.test(params.level)) openBrief(Math.min(LEVELS.length - 1, +params.level - 1));
+    /* ?phase2=bad|good：测试用的直达参数 —— 无视解锁和简报，从第六关相位 2 的全新一局开始；
+     * 只写 ?phase2（值变成 "1"）默认走 bad，也就是 100×80 的依赖迷宫。 */
+    if (params.phase2 != null) {
+      li = LEVELS.length - 1;
+      ctl.enterLevel();
+      if (W) {
+        W.flags.depsDone = /^(good|g)$/i.test(String(params.phase2));
+        WORLD.enterPhase2(W);
+      }
+    }
     lastT = 0;
     rafId = requestAnimationFrame(frame);
   }
@@ -111,9 +123,9 @@ window.BUGFIX = (() => {
       }
       if (acc > STEP * 6) acc = 0;
       UI.hud(W);
-      UI.objective(W);
-      UI.log(W);
     }
+    /* 对话框按 rAF 走（逐字），不进 world tick；非游玩状态直接收起来 */
+    UI.dialog(state === "play" && W ? W : null, dt);
     if (W) {
       if (perfOn) {
         const t0 = performance.now();
@@ -133,8 +145,18 @@ window.BUGFIX = (() => {
   /** 逻辑动作的统一分发：物理键盘和触屏按钮都汇到这里，按当前界面解释。
    *  移动类（left/right/...）不在这消费 —— world.js 每 tick 读 held。 */
   function handleLogical(name) {
-    if (name === "box") { RENDER.debugBox(); return; }   // 调试：判定箱显隐，任何界面都能切
+    if (name === "box") { if (boxDev) RENDER.debugBox(); return; }   // 只有 ?box=1 时才允许 B 键切判定箱
     if (state === "play") {
+      /* 泄漏内部排雷：移动由 world tick 读 hit 消费，这里只放行菜单，屏蔽修/测/log/commit */
+      if (W.leakGame) { if (name === "menu") return ctl.openMenu(); return; }
+      /* 第 6 关相位 2 的蟒蛇：方向/H/J/K 全交给 world tick 的 hit 消费；这里只放行菜单 */
+      if (W.snakeGame) { if (name === "menu") return ctl.openMenu(); return; }
+      /* 对话框模态：开着时整局禁操作，只认「空格 / 点击翻台词」。
+         空格先把字打完 / 翻下一句；最后一句读完对话框关闭才恢复操作（移动在 world.js 归零）。 */
+      if (UI.dialogOpen()) {
+        if (name === "commit" && !UI.dialogSkip()) WORLD.talkNext(W);
+        return;
+      }
       const tut = WORLD.tutNow(W);
       if (tut && tut.wait && name === "commit") { WORLD.tutAck(W); return; }   // 教学卡住的这一步优先于落 commit
       if (name === "fix" || name === "test" || name === "log" ||
@@ -167,29 +189,25 @@ window.BUGFIX = (() => {
   }
 
   /* ---------------- 关卡进出 ---------------- */
-  function freshKinds(lv) {
-    const cod = GSAVE.load().codex || {};
-    const out = [];
-    for (const s of (lv.bugs || [])) {
-      if (!cod[s.kind] && BUGS.get(s.kind) && out.indexOf("新甲虫：" + BUGS.get(s.kind).label) < 0) out.push("新甲虫：" + BUGS.get(s.kind).label);
-    }
-    if ((lv.mode || "top") === "side") out.push("新视角：横版 —— 有重力，A / D 跑、W / ↑ 跳，脚下没东西会掉");
-    if (lv.fog && lv.fog.r) out.push("新黑暗：光圈只有 " + lv.fog.r + " 格，记忆只亮 " + (lv.fog.mem || 60) + " 秒");
-    const foes = [];
-    if (lv.ci) foes.push("CI 红光（每两秒熄一次）");
-    if (lv.leak) foes.push("内存泄漏");
-    if (lv.ghosts) foes.push("你自己的 history");
-    if (foes.length) out.push("新对手：" + foes.join(" / "));
-    return out;
+  /** 关卡数据改版断路器：level.rev 变了，旧 commit 快照和旧教学进度全部作废。
+   *  不做这一步的话，重做第 1 关地图后，老玩家会从旧快照里恢复出一张已经不存在的图。 */
+  function syncLevelRev(lv) {
+    const st = GSAVE.levelState(lv.id);
+    const rev = lv.rev || 1;
+    if ((st.rev || 1) === rev) return false;
+    st.rev = rev;
+    st.commits = [];
+    st.tut = null;
+    GSAVE.save();
+    return true;
   }
 
   const ctl = {
     firstLevel() { openBrief(0); },
     openTitle() {
-      W = null; state = "title"; UI.logReset();
+      W = null; state = "title";
       UI.hint(null);
-      UI.objective(null);         // 目标栏 / HUD 都跟着清，标题页不该看到上一关的战绩
-      UI.hud(null);
+      UI.hud(null);               // HUD 跟着清，标题页不该看到上一关的战绩
       try { GSFX.stopHum(); } catch (e) {}
       const p = GSAVE.load(), t = p.total;
       UI.show("m-title");
@@ -205,12 +223,15 @@ window.BUGFIX = (() => {
     },
     enterLevel() {
       const lv = LEVELS[li];
+      syncLevelRev(lv);
       const saved = GSAVE.commits(lv.id);
       W = WORLD.create(li);
       /* 教学进度一推进就写进存档 —— 快照不带它（回档不退），但关掉浏览器不能丢 */
       W.onTut = (step, flags) => GSAVE.setTut(lv.id, step, flags);
       W.onToast = (text, tone) => { UI.toast(text, tone); if (tone === "tut") RENDER.flash("white", 0.1); };
       W.onCommit = entry => { GSAVE.recordCommit(lv.id, entry); RENDER.flash("white", 0.25); RENDER.kick(4); };
+      /* 第 4 关相位传送：地图整张换掉，渲染缓存 / 相机跟着重置，白闪 + 震屏当传送演出 */
+      W.onPhase = kind => { RENDER.reset(); RENDER.flash("white", 0.6); RENDER.kick(6); };
       W.onDeath = why => {
         state = "dead"; runDeaths++;
         GSAVE.bumpDeath(lv.id); GSAVE.noteCodex(W.seenKinds);
@@ -218,6 +239,7 @@ window.BUGFIX = (() => {
         UI.death(W, i => doRevert(i));
       };
       W.onWin = () => {
+        const achv = window.ACHIEVE ? ACHIEVE.forLevel(W) : [];
         GSAVE.noteCodex(W.seenKinds);
         const hasNext = li + 1 < LEVELS.length;
         GSAVE.finishLevel(lv.id, { deaths: runDeaths, reverts: W.reverted, sec: playSec,
@@ -225,11 +247,10 @@ window.BUGFIX = (() => {
         RENDER.flash("white", 0.7);
         state = hasNext ? "win" : "end";
         try { GSFX.stopHum(); } catch (e) {}
-        if (hasNext) UI.win(lv, { sec: playSec, deaths: runDeaths, reverts: W.reverted, entropy: W.entropy, kills: W.kills }, hasNext);
-        else UI.end(GSAVE.load(), GSAVE.load().total);
+        if (hasNext) UI.win(lv, { sec: playSec, deaths: runDeaths, reverts: W.reverted, entropy: W.entropy, kills: W.kills }, hasNext, achv);
+        else UI.end(GSAVE.load(), GSAVE.load().total, achv);
       };
       playSec = 0; runDeaths = 0; acc = 0;
-      UI.logReset();
       if (saved.length) {
         WORLD.restore(W, saved[saved.length - 1].snap);
         /* 快照不再携带 commitLog（避免自我嵌套），这里把磁盘上的 commit 接回去 */
@@ -244,12 +265,14 @@ window.BUGFIX = (() => {
       if (tut) {
         W.tutStep = Math.min(tut.step | 0, W.tut.length);
         W.tutFlags = Object.assign({}, tut.flags || {});
+        /* 台词进度不存盘：续关恢复后把当前这句从头放一遍 */
+        W.talkStep = -1; W.talkLine = 0;
       }
       state = "play";
       UI.show(null);
       try { GSFX.startHum(); } catch (e) {}
       RENDER.reset();
-      UI.objective(W); UI.hud(W);
+      UI.hud(W);
     },
     restartLevel() {
       GSAVE.levelState(LEVELS[li].id).commits = [];
@@ -265,6 +288,12 @@ window.BUGFIX = (() => {
       if (!W) return;
       doRevert(W.commitLog.length - 1);
     },
+    /** 对话框点击入口：先补完正在打的字，再翻下一句 */
+    talkNext() {
+      if (!W || state !== "play") return;
+      if (UI.dialogSkip()) return;
+      WORLD.talkNext(W);
+    },
     openMenu() { if (state !== "play") return; prevState = state; state = "menu"; UI.show("m-menu"); },
     openRevert() { if (state !== "play") return; prevState = state; state = "revert"; UI.commitRows(document.getElementById("gf-revert-commits"), W, i => doRevert(i)); UI.show("m-revert"); },
     openCodex() {
@@ -277,7 +306,7 @@ window.BUGFIX = (() => {
       const back = prevState || (W ? "play" : "title");
       state = back;
       UI.show(MODAL_OF[back] || null);
-      if (back === "play") { UI.hud(W); UI.objective(W); }
+      if (back === "play") UI.hud(W);
     },
     wipeProgress() {
       GSAVE.clearAll();
@@ -292,7 +321,8 @@ window.BUGFIX = (() => {
     if (li > p.unlocked) li = 0;
     const lv = LEVELS[li];
     state = "brief";
-    UI.brief(lv, freshKinds(lv));
+    syncLevelRev(lv);                 // 改过版的关卡不再恢复旧快照
+    UI.brief(lv);
     const saved = GSAVE.commits(lv.id);
     UI.briefLabel(saved.length ? "继续（Enter）· 已有 " + saved.length + " 个 commit" : "进入（Enter）");
     UI.show("m-brief");
@@ -303,9 +333,8 @@ window.BUGFIX = (() => {
     if (WORLD.revert(W, n)) {
       state = "play";
       UI.show(null);
-      UI.logReset();
       RENDER.reset();
-      UI.objective(W); UI.hud(W);
+      UI.hud(W);
     }
   }
 

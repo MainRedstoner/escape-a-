@@ -109,19 +109,18 @@ window.GTOUCH = (() => {
   function applyAll() { for (const c of CONTROLS) applyOne(c.id); }
 
   /* ---------------- 视野安全区 ----------------
-   * 控件占掉底部一条（摇杆 / 大键 / 小键），HUD 与教学面板占掉顶部一条，
+   * 控件占掉底部一条（摇杆 / 大键 / 小键），HUD 占掉顶部一条，
    * 玩家只能在两者之间的「自由带」里活动。这里算出自由带的上下边界与中心，
    * render.js 把玩家 / 整幅地图摆进带里，人物就不会躲在按键或面板后面。
    * 水平方向控件都在底部带内，玩家竖直既然进不了带，整幅宽都安全，x 取屏中心。
-   * 按「尺寸 + 面板高度」缓存：教学文案改高度才重算，逐帧读 rect 会拖慢合成。 */
+   * 按「尺寸 + HUD 高度」缓存，逐帧读 rect 会拖慢合成。 */
   let safeBox = null, safeKey = "";
   function safeCenter() {
     if (!inited || editing) return null;
     const W = host.clientWidth, H = host.clientHeight;
     if (!W || !H) return null;
     const hud = document.getElementById("gf-hud");
-    const obj = document.getElementById("gf-objective");
-    const key = W + "x" + H + "x" + (hud ? hud.offsetHeight : 0) + "x" + (obj ? obj.offsetHeight : 0);
+    const key = W + "x" + H + "x" + (hud ? hud.offsetHeight : 0);
     if (safeBox && key === safeKey) return safeBox;
     let bottom = H;
     for (const c of CONTROLS) {
@@ -136,7 +135,7 @@ window.GTOUCH = (() => {
       const r = el.getBoundingClientRect();
       return r.width && r.height ? r.bottom - hb.top : 0;
     };
-    let top = Math.max(panelBottom(hud), panelBottom(obj));
+    let top = panelBottom(hud);
     if (bottom - top < 40) { top = 0; bottom = H; }    // 小屏挤到重叠时不硬抠，退回整幅视口
     safeKey = key;
     safeBox = { x: W / 2, y: (top + bottom) / 2, w: W, h: bottom - top, top, bottom };

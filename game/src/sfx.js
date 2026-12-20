@@ -100,7 +100,7 @@ window.GSFX = (() => {
     unlock:    () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.16, { type: "square", vol: 0.2, at: i * 0.1 })); },
     pr:        () => { [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, 0.2, { type: "triangle", vol: 0.22, at: i * 0.09 })); },
     spawn:     () => tone(90, 0.2, { type: "sawtooth", to: 200, vol: 0.2 }),
-    blackout:  () => { tone(400, 0.6, { type: "sine", to: 40, vol: 0.26 }); noise(0.5, { filter: "lowpass", freq: 900, to: 100, vol: 0.2 }); },
+    snake:     () => { noise(0.7, { filter: "bandpass", freq: 2200, to: 500, q: 2, vol: 0.3 }); tone(160, 0.6, { type: "sawtooth", to: 70, vol: 0.22 }); tone(320, 0.4, { type: "triangle", to: 140, vol: 0.12, at: 0.1 }); },
     glitch:    () => { noise(0.2, { freq: 2000, q: 6, vol: 0.24 }); tone(1000, 0.14, { type: "square", to: 200, vol: 0.16 }); },
     ui:        () => tone(700, 0.04, { type: "square", vol: 0.12 }),
     uiOk:      () => tone(900, 0.08, { type: "square", vol: 0.16 }),

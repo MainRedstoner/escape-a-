@@ -45,7 +45,7 @@
 | 片头加段落 / 改时间线 | `opening_script.js` 的 `segments` + `DESIGN.md` 4.10（段落 id 是以后剧情穿插的接口，别随手改） |
 | 存档快照结构 | 存档格式版本号 + 旧版本迁移（见 PLAN.md 存档章节） |
 | 存档契约 / 后端接口 | `SAVE_API.md` + `server.py` + `tools/test_save_server.py`（前端接入后还有 `src/save.js`） |
-| 小游戏新关卡 | `game/src/levels.js`（`w/h` 必须等于 `rows` 行列数）+ `python tools/validate_game.py` 必须通过；要新地块 / 新虫种再动 `game/src/tiles.js` / `game/src/bugs.js`，两者都要写 `hint`，图鉴会自动长出来 |
+| 小游戏新关卡 | `game/src/levels.js`（`w/h` 必须等于 `rows` 行列数；改老关地图时 `rev` +1，旧的 commit 快照与教学进度会作废）+ `python tools/validate_game.py` 必须通过；要新地块 / 新虫种再动 `game/src/tiles.js` / `game/src/bugs.js`，两者都要写 `hint`，图鉴会自动长出来；教学台词写在 `tut[].say`，说话人头像在 `game/src/ui.js` 的 `TALKERS` |
 | 小游戏新事件动作 | `game/src/world.js` 的 `act1()` + `tools/validate_game.py` 的动作白名单 + `game/README.md` 的关卡字段表 |
 | 小游戏接进主线 | 剧本新节点类型那一行（见上）+ `STORY_GUIDE.md` 节点表 + `game/README.md` 的"怎么接进视觉小说"章节 |
 

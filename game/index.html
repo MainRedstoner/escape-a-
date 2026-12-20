@@ -33,28 +33,41 @@
     </div>
 
     <div id="gf-toasts"></div>
-    <div id="gf-objective" style="display:none"></div>
-    <div id="gf-log"></div>
-    <div id="gf-hint">WASD 移动 · 横版 A/D 跑 W 跳 S 下穿 · H 修 · K 测试 · J console.log · 空格 commit · U 回档 · O 图鉴 · Esc 菜单 · B 判定箱</div>
+
+    <!-- 对话框：头像 + 名字 + 台词；教学步骤里的 say 由 ui.js 播到这里。
+         头像来自 game/assets/avatars/（从本机 dsh-tui 的像素立绘缩成 144×144；上游 MIT，
+         许可见 game/assets/avatars/LICENSE-dsh-tui）。 -->
+    <div id="gf-talk" class="gf-talk" style="display:none" role="dialog" aria-live="polite">
+      <div class="gf-talk-av"><img id="gf-talk-img" alt=""></div>
+      <div class="gf-talk-main">
+        <div class="gf-talk-name" id="gf-talk-name"></div>
+        <div class="gf-talk-text" id="gf-talk-text"></div>
+        <div class="gf-talk-next" id="gf-talk-next">空格 / 点击继续 ▼</div>
+      </div>
+    </div>
+    <div id="gf-hint">WASD 移动 · 横版 A/D 跑 W 跳 S 下穿 · H 修 · K 测试 · J console.log · 空格 commit · U 回档 · O 图鉴 · Esc 菜单</div>
     <div id="gf-perf" style="display:none"></div>
 
     <!-- 标题 -->
     <div class="gf-modal gf-on" id="gf-m-title">
-      <div class="gf-card">
+      <div class="gf-card gf-title-card">
+        <span class="gf-title-kicker">ESCAPE A÷ · 番外小游戏</span>
         <h1>修复屎山</h1>
-        <p class="gf-sub">Escape A÷ 番外小游戏 · 一座由祖传代码堆成的山，上面爬满了甲虫（bug）。</p>
-        <p>你的工具只有三样：<b>修</b>、<b>测试</b>、<b>console.log</b>，以及永远的救命稻草 <b>回档</b>。
-           黑暗会吞掉你的上下文 —— 看过的地方只亮 60 秒。</p>
+        <p class="gf-title-lead">一座由祖传代码堆成的山，上面爬满了甲虫（bug）。</p>
+        <div class="gf-title-intro">
+          <p>你的工具只有三样：<b>修</b>、<b>测试</b>、<b>console.log</b>，以及永远的救命稻草 <b>回档</b>。</p>
+          <p class="gf-title-note">黑暗会吞掉你的上下文 —— 看过的地方只亮 20 秒。</p>
+        </div>
+        <div class="gf-title-label">操作</div>
         <div class="gf-keys">
-          <div><span class="k">WASD</span>移动（<b>方向键</b> 同效）· 横版里 <b>A / D</b> 跑、<b>W</b> 或 <span class="k">↑</span> 跳、<b>S</b> 或 <span class="k">↓</span> 快落 / 下穿单杠</div>
-          <div><span class="k">H</span>修掉挨着的甲虫</div>
-          <div><span class="k">K</span>给挨着的甲虫盖测试（防复发）</div>
-          <div><span class="k">J</span>丢一条 console.log：点亮远处 + 看穿假地块</div>
-          <div><span class="k">空格</span>在 <b>-o-</b> 上落一个 commit（<b>Enter</b> 同效）</div>
-          <div><span class="k">U</span>回到以前的 commit（有代价）</div>
-          <div><span class="k">O</span>甲虫图鉴 / 地块图鉴</div>
-          <div><span class="k">Esc</span>菜单</div>
-          <div><span class="k">B</span>调试：显示 / 隐藏判定箱（或 <b>?box=1</b> 启动）</div>
+          <div class="gf-key-wide"><span class="k">WASD</span><span class="gf-key-text"><b>移动</b>（方向键同效）<span class="gf-key-dim"> · 横版里 A / D 跑、W 或 ↑ 跳、S 或 ↓ 快落 / 下穿单杠</span></span></div>
+          <div><span class="k">H</span><span class="gf-key-text">修掉挨着的甲虫</span></div>
+          <div><span class="k">K</span><span class="gf-key-text">给挨着的甲虫盖测试（防复发）</span></div>
+          <div class="gf-key-wide"><span class="k">J</span><span class="gf-key-text">丢一条 <b>console.log</b><span class="gf-key-dim">：恒速直飞最远 6 格，照亮一路、晃停甲虫，落点 5×5 看穿假地块</span></span></div>
+          <div><span class="k">空格</span><span class="gf-key-text">在 <b>-o-</b> 上落一个 commit（Enter 同效）</span></div>
+          <div><span class="k">U</span><span class="gf-key-text">回到以前的 commit（有代价）</span></div>
+          <div><span class="k">O</span><span class="gf-key-text">甲虫图鉴 / 地块图鉴</span></div>
+          <div><span class="k">Esc</span><span class="gf-key-text">菜单</span></div>
         </div>
         <div class="gf-btns">
           <button class="gf-btn gf-primary" id="gf-start">开始 · 第 1 关（教学）</button>
@@ -62,14 +75,14 @@
           <button class="gf-btn gf-ghost" id="gf-wipe">清空进度</button>
           <button class="gf-btn" id="gf-undo-wipe" style="display:none">恢复上次清空的进度</button>
         </div>
-        <p class="gf-sub" id="gf-touch-note" style="display:none">触屏可玩：左下摇杆<b>万向移动</b>，推得越远跑得越快（外圈速度环显示油门），横版上推跳、下拉下穿；右下是修 / 测 / log / commit，最上一排小键是回档 / 图鉴 / 判定箱 / 菜单；右上「布局」可拖拽自定义键位。</p>
-        <div id="gf-title-commits" class="gf-sub" style="margin-top:12px"></div>
+        <p class="gf-sub" id="gf-touch-note" style="display:none">触屏可玩：左下摇杆<b>万向移动</b>，推得越远跑得越快（外圈速度环显示油门），横版上推跳、下拉下穿；右下是修 / 测 / log / commit，最上一排小键是回档 / 图鉴 / 菜单；右上「布局」可拖拽自定义键位。</p>
+        <div id="gf-title-commits" class="gf-sub"></div>
       </div>
     </div>
 
     <!-- 选关 -->
     <div class="gf-modal" id="gf-m-pick">
-      <div class="gf-card">
+      <div class="gf-card gf-ui-card">
         <h1>选一个坑</h1>
         <p class="gf-sub">每关都是同一座山的不同角度。教学关不能跳。</p>
         <div class="gf-levels" id="gf-levels"></div>
@@ -82,7 +95,7 @@
 
     <!-- 关卡开场 -->
     <div class="gf-modal" id="gf-m-brief">
-      <div class="gf-card">
+      <div class="gf-card gf-ui-card">
         <h1 id="gf-brief-name">—</h1>
         <p id="gf-brief-text"></p>
         <pre id="gf-brief-new"></pre>
@@ -94,7 +107,7 @@
 
     <!-- 死亡 / 回档 -->
     <div class="gf-modal" id="gf-m-death">
-      <div class="gf-card gf-danger">
+      <div class="gf-card gf-danger gf-ui-card">
         <h1 id="gf-death-title">Segmentation fault</h1>
         <p id="gf-death-why"></p>
         <h2>回到哪个 commit？</h2>
@@ -110,9 +123,10 @@
 
     <!-- 过关 -->
     <div class="gf-modal" id="gf-m-win">
-      <div class="gf-card">
+      <div class="gf-card gf-ui-card">
         <h1>PR merged 🎉</h1>
         <p id="gf-win-stats"></p>
+        <div class="gf-achv" id="gf-win-achv"></div>
         <p class="gf-sub" id="gf-win-note"></p>
         <div class="gf-btns">
           <button class="gf-btn gf-primary" id="gf-win-next">下一关（Enter）</button>
@@ -124,10 +138,11 @@
 
     <!-- 全通 -->
     <div class="gf-modal" id="gf-m-end">
-      <div class="gf-card">
+      <div class="gf-card gf-ui-card">
         <h1>屎山没了</h1>
         <p>你现在面对着一片干净的、有测试覆盖的、没人会骂的代码。奇怪的是，你有点想念它。</p>
         <pre id="gf-end-stats"></pre>
+        <div class="gf-achv" id="gf-end-achv"></div>
         <div class="gf-btns">
           <button class="gf-btn gf-primary" id="gf-end-title">回标题</button>
           <button class="gf-btn gf-ghost" id="gf-end-again">从头再来</button>
@@ -137,7 +152,7 @@
 
     <!-- 图鉴 -->
     <div class="gf-modal" id="gf-m-codex">
-      <div class="gf-card">
+      <div class="gf-card gf-ui-card">
         <h1>图鉴</h1>
         <h2>甲虫</h2>
         <div class="gf-codex" id="gf-codex-bugs"></div>
@@ -149,7 +164,7 @@
 
     <!-- 菜单 -->
     <div class="gf-modal" id="gf-m-menu">
-      <div class="gf-card">
+      <div class="gf-card gf-ui-card">
         <h1>菜单</h1>
         <p class="gf-sub">这个小游戏的存档只写 localStorage 的 <b>ea_bugfix_*</b>，和视觉小说主线的存档互不影响。</p>
         <div class="gf-btns">
@@ -164,9 +179,9 @@
 
     <!-- 回档列表（活着的时候也能回） -->
     <div class="gf-modal" id="gf-m-revert">
-      <div class="gf-card">
+      <div class="gf-card gf-ui-card">
         <h1>git reset --hard</h1>
-        <p class="gf-sub">活着也能回档 —— 发现虫杀错了、门开错了、依赖踩歪了，就退回去。</p>
+        <p class="gf-sub">活着也能回档 —— 发现虫杀错了、依赖踩歪了，就退回去。</p>
         <div class="gf-commits" id="gf-revert-commits"></div>
         <div class="gf-btns"><button class="gf-btn gf-ghost" id="gf-revert-back">返回（Esc）</button></div>
       </div>
@@ -183,6 +198,7 @@
 <script src="src/save.js"></script>
 <script src="src/world.js"></script>
 <script src="src/levels.js"></script>
+<script src="src/achievements.js"></script>
 <script src="src/render.js"></script>
 <script src="src/ui.js"></script>
 <script src="src/touch.js"></script>

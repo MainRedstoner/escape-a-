@@ -30,7 +30,7 @@ window.TILES = (() => {
     "~": { label: "深坑", hint: "删干净了，但没测。掉下去就没了。", pit: true },
     "l": { label: "还亮着的旧屏幕", hint: "上面那个显示器一直没人关，它周围永远看得见。", lamp: 2.6 },
     "o": { label: "commit 点", hint: "踩上去按 空格 落一个 commit —— 你的救命稻草。", commit: true, lamp: 1.3 },
-    "P": { label: "PR 门", hint: "甲虫清空前它是灰的；踩一个没解锁的 PR 会有惊喜。", pr: true, lamp: 1.2 },
+    "P": { label: "PR 门", hint: "还有会动的甲虫（虫卵不算）或未解决的内存泄漏时，它是灰的；踩一个没解锁的 PR 会有惊喜。", pr: true, lamp: 1.2 },
     "x": { label: "玻璃渣", hint: "散落的一地 `undefined`，踩上去就扎死。", pit: true, trap: "spike" },
 
     "\"": { label: "假墙", hint: "看着是墙，其实是一行注释掉的代码 —— 能走过去。", solid: false, look: "#" },
@@ -40,8 +40,7 @@ window.TILES = (() => {
     "d": { label: "依赖地砖", hint: "必须按指定顺序踩；踩错顺序，屎山会生气。", trap: "dep", look: "." },
     "b": { label: "传送带", hint: "每回合把你往一个方向推一格。它在替你写代码。", trap: "belt", look: "." },
     "j": { label: "弹跳板", hint: "踩上去被弹上天，能跳过两格宽的窟窿。", trap: "bounce", look: "." },
-    "|": { label: "测试门禁", hint: "要消耗一个「测试」配额才推得开。", solid: true, trap: "door", look: "#" },
-    "w": { label: "移动代码块", hint: "它按自己的节奏来回挪，被压住就没了。", solid: true, trap: "mover", look: "#" },
+    "w": { label: "移动代码块", hint: "它按自己的节奏来回挪，被压住就没了。默认隐形，console.log 扫到才显形。", solid: true, trap: "mover", look: "#" },
     "m": { label: "泄漏源", hint: "没 free 的东西都从这里长出来，越摊越大。", trap: "leak", look: "." },
     "g": { label: "历史桩", hint: "你自己的 git history 从这里爬出来追你。", trap: "ghost", look: "." },
     "C": { label: "CI 红灯", hint: "一道红光是失败的流水线，它会一路推平过来。", trap: "ci", look: "." },
