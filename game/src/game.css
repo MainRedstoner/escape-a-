@@ -86,8 +86,9 @@
 #gf-app.gf-touch.gf-cine #gf-toasts { top: 6%; bottom: auto; }
 #gf-app.gf-snake #gf-hud { display: none; }
 #gf-app.gf-snake #gf-hint { display: none; }
+#gf-app.gf-snake .gf-scanlines, #gf-app.gf-snake .gf-vignette { display: none; }
 #gf-app.gf-snake #gf-toasts { top: auto; bottom: 8px; max-width: 96vw; }
-#gf-app.gf-snake .gf-toast { font-size: 12px; padding: 4px 10px; }
+#gf-app.gf-snake .gf-toast { font-size: 12px; padding: 4px 10px; background: rgba(21,21,23,.95); border-left-color: #8e8e93; color: #f2f2f2; }
 #gf-app.gf-snake .gf-toast:not(:last-child) { display: none; }
 
 /* ---------------- 对话框 ----------------

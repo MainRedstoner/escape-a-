@@ -1767,10 +1767,6 @@ window.RENDER = (() => {
   }
 
   /* ---------------- 第 6 关 · 相位 2：蟒蛇导入模块 ---------------- */
-  function snakeRound(x, y, w, h, r) {
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
-  }
   function drawSnakeGame(W, dt) {
     const g = W.snakeGame;
     if (!g) return;
@@ -1796,163 +1792,177 @@ window.RENDER = (() => {
     const ox = Math.floor((view.w - visCols * cell) / 2);
     const oy = headPad + Math.floor((areaH - visRows * cell) / 2);
 
+    const bg = "#151517", fg = "#f2f2f2", sub = "#8e8e93";
+    const blue = "#306998", red = "#e5484d", yellow = "#ffd43b";
     ctx.save();
-    ctx.fillStyle = "#050a0b"; ctx.fillRect(0, 0, view.w, view.h);
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, view.w, view.h);
     const good = W.phaseKind === "good";
-    const gold = "#ffd479", mint = "#7cf3b0", dim = "#6e9482";
     const hs = Math.max(12, Math.min(19, Math.floor(view.w / 44)));
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
-    ctx.fillStyle = mint; ctx.font = "bold " + hs + "px monospace";
-    ctx.fillText("模块导入 · " + (good ? "直线快线" : "依赖迷宫"), 22, 25);
-    ctx.font = "12px monospace"; ctx.fillStyle = dim;
-    ctx.fillText(good ? "依赖已通 · 不用转向，自动走到头 · 方向键 / WASD 仍可接管"
-      : "依赖未通 · 方向键 / WASD 转向 · H / J / K 朝蛇头前方开火", 22, 44);
+    ctx.fillStyle = fg; ctx.font = "bold " + hs + "px monospace";
+    ctx.fillText(good ? "模块导入" : "模块导入 · 迷宫", 22, 25);
+    ctx.font = "12px monospace"; ctx.fillStyle = sub;
+    ctx.fillText(good ? "依赖已通 · 不用转向，自动走到头 · 方向键 / WASD 可接管"
+      : "方向键 / WASD 转向 · H / J / K 朝蛇头前方开火", 22, 44);
     ctx.textAlign = "right";
-    ctx.fillStyle = gold; ctx.font = "bold " + Math.max(12, hs - 3) + "px monospace";
+    ctx.fillStyle = fg; ctx.font = "bold " + Math.max(12, hs - 3) + "px monospace";
     ctx.fillText("模块 " + g.imported + " / " + g.modules.length + "   蛇长 " + (g.body.length + g.grow), view.w - 22, 25);
-    ctx.fillStyle = dim; ctx.font = "12px monospace";
-    ctx.fillText("失败 → 回到上一个模块自动存档" + (smallMap ? "" : " · 地图 " + w + "×" + h), view.w - 22, 44);
+    ctx.fillStyle = sub; ctx.font = "12px monospace";
+    ctx.fillText("失败 → 回到上一个模块自动存档", view.w - 22, 44);
 
-    /* 摄像机：只画镜头里的格子，镜头平滑追着蛇头；小地图直接铺满。 */
+    /* 极简平面：地板就是背景色；# 白墙、t 红方块、o 齿轮、P 用相位 1 的 PR 图标。 */
     ctx.save();
     ctx.beginPath(); ctx.rect(0, headPad, view.w, areaH); ctx.clip();
-    ctx.fillStyle = "#07100f"; ctx.fillRect(0, headPad, view.w, areaH);
-    ctx.strokeStyle = W.prReady ? mint : "#2c473c"; ctx.lineWidth = 2;
-    ctx.strokeRect(4, headPad + 1, view.w - 8, areaH - 2);
-    const pulse = 0.5 + 0.5 * Math.sin(time * 5);
+    ctx.fillStyle = bg; ctx.fillRect(0, headPad, view.w, areaH);
+    ctx.strokeStyle = W.prReady ? "#63e08f" : "#3a3a3f"; ctx.lineWidth = 1;
+    ctx.strokeRect(4.5, headPad + 0.5, view.w - 9, areaH - 1);
     const sx0 = Math.max(0, Math.floor(camX)), sy0 = Math.max(0, Math.floor(camY));
     const sx1 = Math.min(w - 1, Math.ceil(camX + visCols) - 1);
     const sy1 = Math.min(h - 1, Math.ceil(camY + visRows) - 1);
     for (let y = sy0; y <= sy1; y++) for (let x = sx0; x <= sx1; x++) {
       const ch = WORLD.tile(W, x, y), px = ox + (x - camX) * cell, py = oy + (y - camY) * cell;
-      if (ch === "#") {
-        ctx.fillStyle = "#163028"; ctx.fillRect(px, py, cell, cell);
-        ctx.fillStyle = "#23483b"; ctx.fillRect(px + 2, py + 2, cell - 4, 2);
-        continue;
-      }
-      ctx.fillStyle = (x + y) % 2 ? "#0b1614" : "#0d1b18";
-      ctx.fillRect(px, py, cell, cell);
-      ctx.strokeStyle = "rgba(110,160,140,.07)"; ctx.lineWidth = 1;
-      ctx.strokeRect(px + 0.5, py + 0.5, cell - 1, cell - 1);
-      if (ch === "t") {                    // 可破坏 TODO 障碍
-        const m = Math.max(2, cell * 0.10);
-        ctx.fillStyle = "#54351f"; snakeRound(px + m, py + m, cell - m * 2, cell - m * 2, cell * 0.12); ctx.fill();
-        ctx.strokeStyle = "#e5a45b"; ctx.lineWidth = Math.max(1, cell * 0.035); ctx.stroke();
-        ctx.fillStyle = "#ffd29c"; ctx.textAlign = "center";
-        ctx.font = "bold " + Math.max(8, Math.floor(cell * 0.36)) + "px monospace";
-        ctx.fillText("T", px + cell / 2, py + cell / 2 + 1);
-      } else if (ch === "o") {             // 待导入模块
-        const m = Math.max(2, cell * 0.13);
-        ctx.save();
-        ctx.shadowColor = "#7fd4ff"; ctx.shadowBlur = 7 + pulse * 5;
-        ctx.fillStyle = "#144257"; snakeRound(px + m, py + m, cell - m * 2, cell - m * 2, cell * 0.16); ctx.fill();
-        ctx.strokeStyle = "#8be2ff"; ctx.lineWidth = Math.max(1.2, cell * 0.045); ctx.stroke();
-        ctx.restore();
-        ctx.fillStyle = "#d9f7ff"; ctx.textAlign = "center";
-        ctx.font = "bold " + Math.max(8, Math.floor(cell * 0.42)) + "px monospace";
-        ctx.fillText("M", px + cell / 2, py + cell / 2 + 1);
-      } else if (ch === "P") {             // 出口 PR
+      if (ch === "#") {                     // 普通障碍：白色
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(px - 0.5, py - 0.5, cell + 1, cell + 1);
+      } else if (ch === "t") {              // 可破坏障碍：红色方块
+        ctx.fillStyle = red; ctx.fillRect(px + 2, py + 2, cell - 4, cell - 4);
+      } else if (ch === "o") {              // 模块：齿轮
+        snakeGear(px + cell / 2, py + cell / 2, cell * 0.37);
+      } else if (ch === "P") {              // PR：和相位 1 相同的 octicon 符号
         const open = !!W.prReady;
         ctx.save();
-        if (open) { ctx.shadowColor = mint; ctx.shadowBlur = 10 + pulse * 8; }
-        ctx.fillStyle = open ? "#174a37" : "#1b2a25";
-        ctx.fillRect(px + 2, py + 2, cell - 4, cell - 4);
-        ctx.strokeStyle = open ? mint : "#51685e"; ctx.lineWidth = 2;
-        ctx.strokeRect(px + 2.5, py + 2.5, cell - 5, cell - 5);
+        ctx.translate(px + cell * 0.11, py + cell * 0.11);
+        const s = cell * 0.78 / 24;
+        ctx.scale(s, s);
+        ctx.fillStyle = open ? "#63e08f" : "#5a6673";
+        for (const p of TILES.icon("pr")) ctx.fill(p);
         ctx.restore();
-        ctx.fillStyle = open ? "#d8ffe9" : "#7b9386"; ctx.textAlign = "center";
-        ctx.font = "bold " + Math.max(8, Math.floor(cell * 0.30)) + "px monospace";
-        ctx.fillText("PR", px + cell / 2, py + cell / 2 + 1);
       }
     }
 
-    /* 发射中的子弹（在蛇下面画） */
+    /* 发射中的子弹：白色小圆点。 */
     for (const b of g.bullets) {
       const x = ox + (b.x - camX + 0.5) * cell, y = oy + (b.y - camY + 0.5) * cell;
-      ctx.save(); ctx.shadowColor = "#ffe08a"; ctx.shadowBlur = 9;
-      ctx.fillStyle = "#ffe08a"; ctx.beginPath(); ctx.arc(x, y, Math.max(2, cell * 0.13), 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
+      ctx.fillStyle = fg; ctx.beginPath(); ctx.arc(x, y, Math.max(2, cell * 0.12), 0, Math.PI * 2); ctx.fill();
     }
 
-    /* 甲虫（用蛇模式自己的整数格坐标） */
+    /* 甲虫：红色小虫剪影（字体里的对应字形不一定在）。 */
     for (const b of W.bugs) {
-      const bx = ox + (b.x - camX + 0.5) * cell, by = oy + (b.y - camY + 0.5) * cell, r = cell * 0.27;
-      ctx.save();
-      ctx.shadowColor = "#cb7dff"; ctx.shadowBlur = 8;
-      ctx.fillStyle = "#b36be0"; ctx.beginPath(); ctx.ellipse(bx, by, r * 0.78, r, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-      ctx.strokeStyle = "#ecceff"; ctx.lineWidth = Math.max(1, cell * 0.04);
-      for (const s of [-1, 1]) {
-        ctx.beginPath(); ctx.moveTo(bx + s * r * 0.5, by - r * 0.6);
-        ctx.lineTo(bx + s * r * 1.25, by - r * 1.15); ctx.stroke();
-      }
-      ctx.fillStyle = "#23112e";
-      ctx.beginPath(); ctx.arc(bx - r * 0.30, by - r * 0.18, Math.max(1, r * 0.18), 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(bx + r * 0.30, by - r * 0.18, Math.max(1, r * 0.18), 0, Math.PI * 2); ctx.fill();
+      const bx = ox + (b.x - camX + 0.5) * cell, by = oy + (b.y - camY + 0.5) * cell;
+      snakeBugIcon(bx, by, cell * 0.31);
     }
 
-    /* 蟒蛇：从尾到头一截截画。黄色身体，头有朝向对应的眼睛。 */
-    for (let i = g.body.length - 1; i >= 0; i--) {
-      const b = g.body[i], px = ox + (b.x - camX) * cell, py = oy + (b.y - camY) * cell;
-      const k = g.body.length > 1 ? i / (g.body.length - 1) : 0;
-      const m = Math.max(1.4, cell * 0.09);
-      if (i === 0) {
-        const dv = WORLD.SNAKE_DIRS ? WORLD.SNAKE_DIRS[g.turns.length ? g.turns[0] : g.dir] : null;
-        ctx.save();
-        ctx.shadowColor = "#ffd479"; ctx.shadowBlur = 10;
-        ctx.fillStyle = "#fff4c2"; snakeRound(px + m, py + m, cell - m * 2, cell - m * 2, cell * 0.24); ctx.fill();
-        ctx.restore();
-        const [dx, dy] = dv ? [dv.x, dv.y] : [1, 0];
-        const cx = px + cell / 2, cy = py + cell / 2;
-        const ex = -dy, ey = dx;
-        ctx.fillStyle = "#3e2500";
-        for (const s of [-1, 1]) {
-          ctx.beginPath();
-          ctx.arc(cx + dx * cell * 0.19 + ex * s * cell * 0.16,
-                  cy + dy * cell * 0.19 + ey * s * cell * 0.16,
-                  Math.max(1.3, cell * 0.065), 0, Math.PI * 2); ctx.fill();
-        }
-      } else {
-        ctx.fillStyle = "rgb(" + Math.round(255 - 70 * k) + "," +
-          Math.round(216 - 110 * k) + "," + Math.round(90 - 60 * k) + ")";
-        snakeRound(px + m, py + m, cell - m * 2, cell - m * 2, cell * 0.23); ctx.fill();
+    /* 蟒蛇：所有格子用同一个 #306998。所有格子合进同一条 path 一次填充，
+       相邻格子之间不会出现抗锯齿接缝；再用同一条 path 向四周偏移几像素填一圈当描边。
+       身体中段是方块，只有头 / 尾朝外的那侧圆角。 */
+    const n = g.body.length, R = cell * 0.22;
+    const radiiAt = i => {
+      if (n < 2) return 0;
+      let dx = 0, dy = 0;
+      if (i === 0) { dx = g.body[0].x - g.body[1].x; dy = g.body[0].y - g.body[1].y; }
+      else if (i === n - 1) { dx = g.body[n - 1].x - g.body[n - 2].x; dy = g.body[n - 1].y - g.body[n - 2].y; }
+      else return 0;
+      if (dx === 1) return [0, R, R, 0];
+      if (dx === -1) return [R, 0, 0, R];
+      if (dy === -1) return [R, R, 0, 0];
+      if (dy === 1) return [0, 0, R, R];
+      return 0;
+    };
+    ctx.save();
+    const addBodyPath = () => {
+      for (let i = 0; i < n; i++) {
+        const b = g.body[i];
+        const px = ox + (b.x - camX) * cell, py = oy + (b.y - camY) * cell;
+        const rad = radiiAt(i);
+        if (ctx.roundRect && rad) ctx.roundRect(px, py, cell, cell, rad);
+        else ctx.rect(px, py, cell, cell);
+      }
+    };
+    const ow = Math.max(1.2, cell * 0.055);
+    ctx.fillStyle = "#e6e6e9";
+    for (const [ox2, oy2] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      ctx.save(); ctx.translate(ox2 * ow, oy2 * ow);
+      ctx.beginPath(); addBodyPath(); ctx.fill();
+      ctx.restore();
+    }
+    ctx.beginPath(); addBodyPath();
+    ctx.fillStyle = blue;
+    ctx.fill();                          // 同一条 path 一次填充：没有内部接缝
+    const dv = WORLD.SNAKE_DIRS[g.turns.length ? g.turns[0] : g.dir];
+    if (dv) {
+      const hx = ox + (hd.x - camX + 0.5) * cell, hy = oy + (hd.y - camY + 0.5) * cell;
+      const ex = -dv.y, ey = dv.x;
+      ctx.fillStyle = "#ffffff";
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(hx + dv.x * cell * 0.18 + ex * s * cell * 0.16,
+                hy + dv.y * cell * 0.18 + ey * s * cell * 0.16,
+                Math.max(1.4, cell * 0.072), 0, Math.PI * 2); ctx.fill();
       }
     }
+    ctx.restore();
     ctx.restore();                       // 结束镜头裁剪
 
-    /* 小地图（大地图才需要；每格 1px）。 */
+    /* 小地图：灰色线条 + 金色齿轮 + 红虫 + 蓝蛇头，保持极简单色。 */
     if (!smallMap && view.w >= 720 && areaH >= 400) {
       const mw = Math.min(100, w), mh = Math.round(mw * h / w);
-      const mx = view.w - mw - 18, my = headPad + 10, sx = mw / w, sy = mh / h;
+      const mx = view.w - mw - 18, my = headPad + 10, msx = mw / w, msy = mh / h;
       ctx.save();
-      ctx.fillStyle = "rgba(4,10,10,.80)"; ctx.fillRect(mx - 6, my - 6, mw + 12, mh + 18);
-      ctx.strokeStyle = "#35594d"; ctx.lineWidth = 1; ctx.strokeRect(mx - 5.5, my - 5.5, mw + 11, mh + 17);
-      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.fillStyle = "#7d9c90"; ctx.font = "10px monospace";
+      ctx.fillStyle = "rgba(21,21,23,.86)"; ctx.fillRect(mx - 6, my - 6, mw + 12, mh + 18);
+      ctx.strokeStyle = "#3a3a3f"; ctx.lineWidth = 1; ctx.strokeRect(mx - 5.5, my - 5.5, mw + 11, mh + 17);
+      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.fillStyle = sub; ctx.font = "10px monospace";
       ctx.fillText("MAP " + w + "×" + h, mx, my - 10);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const ch = WORLD.tile(W, x, y);
         if (ch === "#") continue;
-        ctx.fillStyle = ch === "t" ? "#d79a57" : ch === "o" ? "#8be2ff" : "#30604f";
-        ctx.fillRect(mx + x * sx, my + y * sy, Math.max(1, sx), Math.max(1, sy));
+        ctx.fillStyle = ch === "t" ? red : ch === "o" ? yellow : "#48484d";
+        ctx.fillRect(mx + x * msx, my + y * msy, Math.max(1, msx), Math.max(1, msy));
       }
-      ctx.strokeStyle = "rgba(255,224,138,.55)"; ctx.lineWidth = 1;
-      ctx.strokeRect(mx + camX * sx, my + camY * sy, visCols * sx, visRows * sy);
-      for (const b of W.bugs) {
-        ctx.fillStyle = "#cb7dff";
-        ctx.fillRect(mx + b.x * sx - 1, my + b.y * sy - 1, 3, 3);
-      }
-      ctx.fillStyle = "#ffd479";
-      ctx.fillRect(mx + hd.x * sx - 1, my + hd.y * sy - 1, 3, 3);
+      ctx.strokeStyle = "rgba(242,242,242,.55)"; ctx.lineWidth = 1;
+      ctx.strokeRect(mx + camX * msx, my + camY * msy, visCols * msx, visRows * msy);
+      for (const b of W.bugs) { ctx.fillStyle = red; ctx.fillRect(mx + b.x * msx - 1, my + b.y * msy - 1, 3, 3); }
+      ctx.fillStyle = "#5aa1d6"; ctx.fillRect(mx + hd.x * msx - 1, my + hd.y * msy - 1, 3, 3);
       ctx.restore();
     }
 
     /* 底部操作提示 */
-    ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.font = "12px monospace"; ctx.fillStyle = "#7d9c90";
+    ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.font = "12px monospace"; ctx.fillStyle = sub;
     ctx.fillText(good
       ? "方向键 / WASD 可转向 · 不操作也会自动走到头 · 每个模块自动存档"
-      : "H / J / K = 朝蛇头前方开火（打掉 T 障碍或甲虫）· 甲虫撞到蛇身会被修复 · 方向键 / WASD 转向",
+      : "H / J / K = 开火打掉红色方块或甲虫 · 甲虫撞到蛇身会被修复 · 方向键 / WASD 转向",
       view.w / 2, view.h - 16);
+    ctx.restore();
+  }
+
+  /** 极简齿轮：八齿实心 + 背景色轴孔，慢转。 */
+  function snakeGear(cx, cy, r) {
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(time * 0.55);
+    ctx.fillStyle = "#ffd43b";
+    for (let i = 0; i < 8; i++) {
+      ctx.save(); ctx.rotate(i * Math.PI / 4);
+      ctx.fillRect(-r * 0.15, -r, r * 0.30, r * 2);
+      ctx.restore();
+    }
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#151517";
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.31, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  /** 极简甲虫剪影：红色椭圆身体 + 小头 + 触角与六条腿。 */
+  function snakeBugIcon(cx, cy, r) {
+    ctx.save(); ctx.translate(cx, cy);
+    ctx.fillStyle = "#e5484d"; ctx.strokeStyle = "#e5484d";
+    ctx.lineCap = "round"; ctx.lineWidth = Math.max(1.2, r * 0.16);
+    ctx.beginPath(); ctx.ellipse(0, r * 0.10, r * 0.58, r * 0.78, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, -r * 0.62, r * 0.36, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.2, -r * 0.88); ctx.lineTo(-r * 0.58, -r * 1.28);
+    ctx.moveTo(r * 0.2, -r * 0.88); ctx.lineTo(r * 0.58, -r * 1.28);
+    for (const sy of [-0.22, 0.18, 0.50]) for (const s of [-1, 1]) {
+      ctx.moveTo(s * r * 0.42, sy * r); ctx.lineTo(s * r * 0.95, (sy - 0.24) * r);
+    }
+    ctx.stroke();
     ctx.restore();
   }
   function reset() {
