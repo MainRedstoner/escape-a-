@@ -586,6 +586,34 @@ window.WORLD = (() => {
 
   function killBug(W, bug) {
     const k = BUGS.get(bug.kind);
+    if (bug.kind === "boss") {
+      /* 本体每次被修都会掉一管血并释放甲虫：盖过测试只放 1 只，裸修放 4 只。
+         测试是一次性的 —— 每次修完都清掉 tested，下一管血必须重新按 K。 */
+      const wasTested = !!bug.tested;
+      const want = wasTested ? 1 : 4;
+      let released = 0;
+      for (let tries = 0; tries < want * 24 && released < want; tries++) {
+        const spot = randomTileNear(W, bug.x, bug.y, 6);
+        if (spot && spawn(W, "walk", spot.x, spot.y)) released++;
+      }
+      bug.hp = Math.max(0, (bug.hp || 1) - 1);
+      bug.tested = false;
+      bug.frozen = bug.hp > 0 ? Math.round(6 * S) : bug.frozen;
+      sfx(bug.hp > 0 ? "alarm" : "fix");
+      note(W, "祖传本体掉 1 管血（" + (wasTested ? "已测试" : "未测试") + "）→ 释放 " + released + " 只甲虫");
+      if (bug.hp > 0) {
+        toast(W, "祖传本体掉了 1 管血，还剩 " + bug.hp + " 管；" +
+          (wasTested ? "盖过测试只放出 " + released + " 只甲虫" : "没盖测试，放出了 " + released + " 只甲虫") +
+          "。测试已失效，下次修要重新按 K", "warn");
+        return;
+      }
+      removeBug(W, bug);
+      W.kills++;
+      note(W, "修掉一只「" + k.label + "」");
+      flag(W, "kill");
+      checkPr(W);
+      return;
+    }
     if (k.needsTest && !bug.tested) {
       /* 教学关兜底：不盖测试直接删只会挨一句提示，不会真的分裂 ——
          保住「先盖测试再删」这一课。通关本身不受教学进度限制（PR 激活即可踩）。 */
@@ -604,12 +632,6 @@ window.WORLD = (() => {
       sfx("fail");
       toast(W, "改 1 行 · 炸 47 处：没盖测试就删「" + k.label + "」，长出 " + grew + " 只新虫", "bad");
       note(W, "未加测试的删除 → 复发 +" + grew);
-      return;
-    }
-    if (bug.kind === "boss" && bug.hp > 1) {
-      bug.hp--; bug.frozen = Math.round(6 * S); sfx("alarm");
-      if (!bug.tested) for (let i = 0; i < 2; i++) { const s = randomTileNear(W, bug.x, bug.y, 4); if (s) spawn(W, "chase", s.x, s.y); }
-      toast(W, "祖传本体掉了一管血，还剩 " + bug.hp + " 管", "warn");
       return;
     }
     removeBug(W, bug);

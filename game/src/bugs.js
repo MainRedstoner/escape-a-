@@ -199,7 +199,7 @@ window.BUGS = (() => {
       }
     },
     boss: {
-      label: "祖传本体", hint: "三管血。每一管都要先盖测试再删；不盖测试，它掉血就分家。",
+      label: "祖传本体", hint: "三管血。每修一下掉一管并放出甲虫：盖过测试只放 1 只，没盖就放 4 只；每次修完测试都会失效。",
       speed: 7, lethal: true, needsTest: true, hp: 3,
       ai(W, b) {
         if (b.cd-- > 0) return;
