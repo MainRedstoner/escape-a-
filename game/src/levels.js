@@ -16,6 +16,7 @@
  *   movers/pads/belts/ci/leak/ghosts[]  地形机关
  *     · ci {at,dir,speed,onT,offT}  红光带。onT/offT = 亮 / 熄各几个 tick，缺省 10/6
  *       （一个周期 16 tick = 2 秒，其中 0.75 秒是黑的）。熄的那几 tick 不扫人也不扫虫，那是穿过去的缝。
+ *   ciBugImmune        甲虫免疫 CI：红光只扫玩家、不杀虫（第 5 关起开启，CI 从「借刀」变纯威胁）
  *   events[]          阴间脚本：{when, at/onEnter/onKillKind/onBug…, act|acts, every, persist}
  *     · when:"tick" 的 at 是**秒数**；动作自己也要坐标时一律写进 acts:[{act:…, at:[x,y]}]，
  *       同一行写两个 at: 会让后者覆盖前者，触发时间就丢了（校验器会抓）
@@ -421,7 +422,7 @@ window.GAME_LEVELS = [
     brief: "这座山开始自己跑起来了：内存泄漏在涨，CI 在扫。\n下层是另一套虫群，跳板 + 单杠是唯一的上行路。",
     fog: { r: 3.8, mem: 20 },
     tools: { test: 3 },
-    jump: 2,
+    jump: 2, ciBugImmune: true,
     rows: [
       "######################################",
       "#____________________________________#",
@@ -458,6 +459,7 @@ window.GAME_LEVELS = [
     movers: [{ at: [17, 10], axis: "x", span: 3, rate: 7 }],
     events: [
       { when: "tick", at: 10, act: "msg", tone: "tut", text: "紫色那团是内存泄漏，站进去超过 3 秒就 OOM。它在长大，涨到边界才停 —— 下层有两团" },
+      { when: "tick", at: 22, act: "msg", tone: "warn", text: "这关的 CI 红光只扫你、不杀虫 —— 甲虫全都免疫了，别指望借刀杀虫" },
       { when: "tick", at: 60, act: "scramble", kind: "cw", turns: 9, msg: "键盘被 AI 改了（方向顺时针转）" },
       { when: "tick", at: 78, act: "unscramble" },
       { when: "onEnter", onEnter: [10, 10, 2], acts: [{ act: "spawn", kind: "jumper", at: [11, 10] }],
@@ -482,7 +484,7 @@ window.GAME_LEVELS = [
     brief: "最后一关是纯黑的：看过的地方 45 秒就忘，残影也关掉了。\n山的最深处坐着祖传本体，它有三管血，每管都要先盖测试。",
     fog: { r: 2.5, mem: 20 },
     tools: { test: 3 },
-    jump: 2,
+    jump: 2, ciBugImmune: true,
     rows: [
       "##############################",
       "#.....#.......l.#......#.....#",

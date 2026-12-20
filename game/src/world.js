@@ -1401,7 +1401,9 @@ window.WORLD = (() => {
         die(W, bd.justLit ? "CI 重试成功，红光亮起来的时候你正好站在光里" : "被 CI 的红光扫到了");
         return;
       }
-      for (const b of W.bugs.slice()) if (Math.abs((bd.axis === "x" ? b.x : b.y) - bd.pos) < bd.thick) sweepBug(W, b);
+      /* 第 5 关起甲虫免疫 CI（关卡标 ciBugImmune）：红光只威胁玩家，不再借刀杀虫 */
+      if (!LEVELS[W.li].ciBugImmune)
+        for (const b of W.bugs.slice()) if (Math.abs((bd.axis === "x" ? b.x : b.y) - bd.pos) < bd.thick) sweepBug(W, b);
     }
 
     /* 内存泄漏 */
