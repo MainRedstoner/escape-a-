@@ -15,7 +15,7 @@ window.ACHIEVE = (() => {
     { id: "perfect", name: "完美收工",
       desc: "合并时修复所有甲虫（包括隐藏起来的爬墙虫）",
       test: (W, st) => W.bugs.length === 0 && (W.crawlers || []).length === 0 },
-    { id: "hidden", name: "深藏不露", levels: ["l3", "l5"],
+    { id: "hidden", name: "深藏不露", levels: ["l5"],
       desc: "从未触发过爬墙虫",
       test: (W, st) => (st.crawlerTriggers || 0) === 0 },
     { id: "blind", name: "盲写宗师", levels: ["l2", "l3", "l4", "l5", "l6"],

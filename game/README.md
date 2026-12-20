@@ -179,7 +179,7 @@ logUses / manualCommits / depsSolved / legacyTests`），它在 `SNAP_SKIP` 里�
 | --- | --- | --- |
 | 漏网之鱼 | l2–l6 | 合并时 `W.bugs` 或隐藏的 `W.crawlers` 还有剩（l1 不可能达成，不列） |
 | 完美收工 | 全部 | 合并时 `W.bugs` 和 `W.crawlers` 都清空 |
-| 深藏不露 | l3 / l5 | `crawlerTriggers === 0`（从未触发爬墙虫） |
+| 深藏不露 | l5 | `crawlerTriggers === 0`（从未触发爬墙虫）；l3 的爬墙虫在必经路上，不列 |
 | 盲写宗师 | l2–l6 | 从未成功对祖传虫 / 祖传本体盖过测试（`legacyTests === 0`）；l1 教学强制按 K，不列 |
 | pip install -r | l4 | 依赖链全通（`flags.depsDone`） |
 | ModuleNotFoundError | l4 | 没通依赖且 `depsSolved === 0`（一个依赖都没踩通） |
