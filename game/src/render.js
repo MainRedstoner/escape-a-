@@ -1669,7 +1669,7 @@ window.RENDER = (() => {
   }
 
   /* ---------------- 内存泄漏：指针 / OOM / 8x8 排雷 ---------------- */
-  const LEAK_PTR_TWEEN = 0.1;      // 指针移动动画时长（秒）；判定仍然是按键瞬间到位；补间先加速后减速
+  const LEAK_PTR_TWEEN = 0.05;     // 指针移动动画时长（秒）；判定仍然是按键瞬间到位；补间先加速后减速
   let leakPtrAnim = null;          // 只给渲染用的视觉位置（不写进 W，不影响判定 / 快照）
   /** 鼠标指针轮廓：尖端在 (x,y)，尺寸 s（外圈指针用 TS，排雷里按格子缩放）。 */
   function tracePtr(x, y, s) {
@@ -1726,7 +1726,7 @@ window.RENDER = (() => {
       ctx.lineWidth = 1; ctx.strokeRect(px + 0.5, py + 0.5, cell - 1, cell - 1);
     }
     // 玩家操作的指针：和外圈泄漏旁那只是同一种鼠标箭头，换青蓝色。
-    // 判定用的 g.ptr 已经是新格，这里只做 0.1 秒缓入缓出补间（先加速、靠近目标再减速）；
+    // 判定用的 g.ptr 已经是新格，这里只做 0.05 秒缓入缓出补间（先加速、靠近目标再减速）；
     // 连续按则从当前视觉位置续接。
     if (!leakPtrAnim || leakPtrAnim.g !== g) {
       leakPtrAnim = { g, x: g.ptr.x, y: g.ptr.y, sx: g.ptr.x, sy: g.ptr.y,
