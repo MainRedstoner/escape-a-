@@ -134,6 +134,7 @@ window.RENDER = (() => {
 
     drawScreenFx(W);
     drawLeakGame(W, dt);           // 8x8 指针排雷内部（屏幕空间覆盖层）
+    drawSnakeGame(W, dt);          // 第 6 关相位 2：蟒蛇导入模块（屏幕空间覆盖层）
   }
 
   /* ---------------- 横版背景 ----------------
@@ -1761,6 +1762,148 @@ window.RENDER = (() => {
     ctx.fillText(free ? "自由活动 " + remain.toFixed(1) + "s"
       : "停进 " + g.safe.w + "×" + g.safe.h + " 安全区！" + remain.toFixed(1) + "s",
       view.w / 2, oy + grid + 18);
+    ctx.restore();
+  }
+
+  /* ---------------- 第 6 关 · 相位 2：蟒蛇导入模块 ---------------- */
+  function snakeRound(x, y, w, h, r) {
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+  }
+  function drawSnakeGame(W, dt) {
+    const g = W.snakeGame;
+    if (!g) return;
+    const w = W.w, h = W.h;
+    const headPad = 58, footPad = 38;
+    const cell = Math.max(12, Math.floor(Math.min((view.w - 48) / w, (view.h - headPad - footPad) / h)));
+    const bw = cell * w, bh = cell * h;
+    const ox = Math.floor((view.w - bw) / 2), oy = Math.floor(headPad + (view.h - headPad - footPad - bh) / 2);
+    ctx.save();
+    ctx.fillStyle = "#050a0b"; ctx.fillRect(0, 0, view.w, view.h);
+    const good = W.phaseKind === "good";
+    const gold = "#ffd479", mint = "#7cf3b0", dim = "#6e9482";
+    const hs = Math.max(12, Math.min(19, Math.floor(view.w / 44)));
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.fillStyle = mint; ctx.font = "bold " + hs + "px monospace";
+    ctx.fillText("模块导入 · " + (good ? "直线快线" : "依赖迷宫"), 22, 25);
+    ctx.font = "12px monospace"; ctx.fillStyle = dim;
+    ctx.fillText(good ? "依赖已通 · 不用转向，自动走到头 · 方向键 / WASD 仍可接管"
+      : "依赖未通 · 方向键 / WASD 转向 · H / J / K 朝蛇头前方开火", 22, 44);
+    ctx.textAlign = "right";
+    ctx.fillStyle = gold; ctx.font = "bold " + Math.max(12, hs - 3) + "px monospace";
+    ctx.fillText("模块 " + g.imported + " / " + g.modules.length + "   蛇长 " + (g.body.length + g.grow), view.w - 22, 25);
+    ctx.fillStyle = dim; ctx.font = "12px monospace";
+    ctx.fillText("失败 → 回到上一个模块自动存档", view.w - 22, 44);
+
+    /* 迷宫底板 */
+    ctx.fillStyle = "#07100f"; ctx.fillRect(ox - 6, oy - 6, bw + 12, bh + 12);
+    ctx.strokeStyle = W.prReady ? mint : "#2c473c"; ctx.lineWidth = 2;
+    ctx.strokeRect(ox - 5, oy - 5, bw + 10, bh + 10);
+    const pulse = 0.5 + 0.5 * Math.sin(time * 5);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const ch = WORLD.tile(W, x, y), px = ox + x * cell, py = oy + y * cell;
+      if (ch === "#") {
+        ctx.fillStyle = "#163028"; ctx.fillRect(px, py, cell, cell);
+        ctx.fillStyle = "#23483b"; ctx.fillRect(px + 2, py + 2, cell - 4, 2);
+        continue;
+      }
+      ctx.fillStyle = (x + y) % 2 ? "#0b1614" : "#0d1b18";
+      ctx.fillRect(px, py, cell, cell);
+      ctx.strokeStyle = "rgba(110,160,140,.07)"; ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, py + 0.5, cell - 1, cell - 1);
+      if (ch === "t") {                    // 可破坏 TODO 障碍
+        const m = Math.max(2, cell * 0.10);
+        ctx.fillStyle = "#54351f"; snakeRound(px + m, py + m, cell - m * 2, cell - m * 2, cell * 0.12); ctx.fill();
+        ctx.strokeStyle = "#e5a45b"; ctx.lineWidth = Math.max(1, cell * 0.035); ctx.stroke();
+        ctx.fillStyle = "#ffd29c"; ctx.textAlign = "center";
+        ctx.font = "bold " + Math.max(8, Math.floor(cell * 0.36)) + "px monospace";
+        ctx.fillText("T", px + cell / 2, py + cell / 2 + 1);
+      } else if (ch === "o") {             // 待导入模块
+        const m = Math.max(2, cell * 0.13);
+        ctx.save();
+        ctx.shadowColor = "#7fd4ff"; ctx.shadowBlur = 7 + pulse * 5;
+        ctx.fillStyle = "#144257"; snakeRound(px + m, py + m, cell - m * 2, cell - m * 2, cell * 0.16); ctx.fill();
+        ctx.strokeStyle = "#8be2ff"; ctx.lineWidth = Math.max(1.2, cell * 0.045); ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = "#d9f7ff"; ctx.textAlign = "center";
+        ctx.font = "bold " + Math.max(8, Math.floor(cell * 0.42)) + "px monospace";
+        ctx.fillText("M", px + cell / 2, py + cell / 2 + 1);
+      } else if (ch === "P") {             // 出口 PR
+        const open = !!W.prReady;
+        ctx.save();
+        if (open) { ctx.shadowColor = mint; ctx.shadowBlur = 10 + pulse * 8; }
+        ctx.fillStyle = open ? "#174a37" : "#1b2a25";
+        ctx.fillRect(px + 2, py + 2, cell - 4, cell - 4);
+        ctx.strokeStyle = open ? mint : "#51685e"; ctx.lineWidth = 2;
+        ctx.strokeRect(px + 2.5, py + 2.5, cell - 5, cell - 5);
+        ctx.restore();
+        ctx.fillStyle = open ? "#d8ffe9" : "#7b9386"; ctx.textAlign = "center";
+        ctx.font = "bold " + Math.max(8, Math.floor(cell * 0.30)) + "px monospace";
+        ctx.fillText("PR", px + cell / 2, py + cell / 2 + 1);
+      }
+    }
+
+    /* 发射中的子弹（在蛇下面画） */
+    for (const b of g.bullets) {
+      const x = ox + (b.x + 0.5) * cell, y = oy + (b.y + 0.5) * cell;
+      ctx.save(); ctx.shadowColor = "#ffe08a"; ctx.shadowBlur = 9;
+      ctx.fillStyle = "#ffe08a"; ctx.beginPath(); ctx.arc(x, y, Math.max(2, cell * 0.13), 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    /* 甲虫（用蛇模式自己的整数格坐标） */
+    for (const b of W.bugs) {
+      const bx = ox + (b.x + 0.5) * cell, by = oy + (b.y + 0.5) * cell, r = cell * 0.27;
+      ctx.save();
+      ctx.shadowColor = "#cb7dff"; ctx.shadowBlur = 8;
+      ctx.fillStyle = "#b36be0"; ctx.beginPath(); ctx.ellipse(bx, by, r * 0.78, r, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = "#ecceff"; ctx.lineWidth = Math.max(1, cell * 0.04);
+      for (const s of [-1, 1]) {
+        ctx.beginPath(); ctx.moveTo(bx + s * r * 0.5, by - r * 0.6);
+        ctx.lineTo(bx + s * r * 1.25, by - r * 1.15); ctx.stroke();
+      }
+      ctx.fillStyle = "#23112e";
+      ctx.beginPath(); ctx.arc(bx - r * 0.30, by - r * 0.18, Math.max(1, r * 0.18), 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(bx + r * 0.30, by - r * 0.18, Math.max(1, r * 0.18), 0, Math.PI * 2); ctx.fill();
+    }
+
+    /* 蟒蛇：从尾到头一截截画，头有朝向对应的眼睛 */
+    for (let i = g.body.length - 1; i >= 0; i--) {
+      const b = g.body[i], px = ox + b.x * cell, py = oy + b.y * cell;
+      const k = g.body.length > 1 ? i / (g.body.length - 1) : 0;
+      const m = Math.max(1.4, cell * 0.09);
+      if (i === 0) {
+        const dv = WORLD.SNAKE_DIRS ? WORLD.SNAKE_DIRS[g.turns.length ? g.turns[0] : g.dir] : null;
+        ctx.save();
+        ctx.shadowColor = mint; ctx.shadowBlur = 10;
+        ctx.fillStyle = "#e8fff3"; snakeRound(px + m, py + m, cell - m * 2, cell - m * 2, cell * 0.24); ctx.fill();
+        ctx.restore();
+        const [dx, dy] = dv ? [dv.x, dv.y] : [1, 0];
+        const cx = px + cell / 2, cy = py + cell / 2;
+        const ex = -dy, ey = dx;
+        ctx.fillStyle = "#08261d";
+        for (const s of [-1, 1]) {
+          ctx.beginPath();
+          ctx.arc(cx + dx * cell * 0.19 + ex * s * cell * 0.16,
+                  cy + dy * cell * 0.19 + ey * s * cell * 0.16,
+                  Math.max(1.3, cell * 0.065), 0, Math.PI * 2); ctx.fill();
+        }
+      } else {
+        ctx.fillStyle = "rgb(" + Math.round(73 - 30 * k) + "," +
+          Math.round(208 - 92 * k) + "," + Math.round(145 - 67 * k) + ")";
+        snakeRound(px + m, py + m, cell - m * 2, cell - m * 2, cell * 0.23); ctx.fill();
+      }
+    }
+
+    /* 底部操作提示 */
+    ctx.textAlign = "center"; ctx.font = "12px monospace"; ctx.fillStyle = "#7d9c90";
+    const fy = Math.min(view.h - 16, oy + bh + 26);
+    ctx.fillText(good
+      ? "方向键 / WASD 可转向 · 不操作也会自动走到头 · 每个模块自动存档"
+      : "H / J / K = 朝蛇头前方开火（打掉 T 障碍或甲虫）· 甲虫撞到蛇身会被修复 · 方向键 / WASD 转向",
+      view.w / 2, fy);
     ctx.restore();
   }
 

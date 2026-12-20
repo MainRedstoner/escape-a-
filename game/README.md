@@ -149,7 +149,7 @@ URL 参数：`game/index.html?level=3` 直跳某关简报（未解锁会被拽�
    `when:"zone"` 用 `at:[x,y]` + `r`（切比雪夫半径）在特定位置引入台词，
    `when:"scout"` 等的是「本次进入这一步之后，console.log 的 5×5 里照出过隐藏地块」。
 5. 跑 `python tools/validate_game.py`，必须"关卡校验通过"。
-6. **双相位关卡（目前只有第 4 关）**：给关卡加 `phase2: { good, bad }`，每份都是关卡形状的数据
+6. **双相位关卡（第 4、6 关）**：给关卡加 `phase2: { good, bad }`，每份都是关卡形状的数据
    （自带 `id`，校验器会当独立关卡逐一校验）。相位 1 的 PR 激活后被踩到 → **不通关**，`world.enterPhase2()`
    按 `flags.depsDone` 选 `good` / `bad` 原地重建世界（地图 / 虫群 / 光照 / 事件全换，击杀 / 熵 / 回档数 /
    图鉴 / commit 历史保留），并落一个 commit。整份世界仍可快照，回档到相位 1 的 commit 就回到相位 1。
@@ -168,6 +168,18 @@ URL 参数：`game/index.html?level=3` 直跳某关简报（未解锁会被拽�
    **PR 门加锁**：`checkPr` 要求「没有会动的甲虫」（`blockingBugs` 只数 `kind !== "egg"` 的虫 —— **虫卵不拦 PR**，
    留作漏网之鱼等成就），且所有 `leaks[].on === false`（`leaksLeft` 为 0）；还有未解决的内存泄漏时不开门。
    `resolveLeak` 解掉之后会重新 `checkPr`；旧快照里若 `prReady` 为真但仍有活跃泄漏，`restore` 时会把它收回。
+9. **蟒蛇导入模块（第 6 关的相位 2）**：`l6.phase2.good/bad` 各带 `snake: { dir, length, grow, stepEvery, startT, bugEvery }`。
+   踩亮相位 1 的 PR 后进入新覆盖层（`W.snakeGame`，整个 tick 只推进它；`W.player` 同步到蛇头）：
+   `@` 出发，自动沿 `dir` 前进，方向键 / WASD 排队转向（不能直接掉头，最多排两步）；
+   `o` 是模块，蛇头踩到就导入、身体加长 `grow` 格并立即 `pushCommit(..., "auto")` 自动存档（写盘走原 `onCommit`）；
+   `t` 是 TODO 障碍，`#` 是不可破坏墙，撞上、撞甲虫、撞自己身体都算失败：不弹死亡界面，
+   直接 `restore` 最近一次存档、从那里重来。全部模块导入后 `W.prReady = true`，蛇头进 `P` 才 `win(W)`。
+   依赖通的 `good` 是 30×7 直线走廊（5 个模块排成一行，不操作也会自动走到头，但仍可接管转向）；
+   依赖没通的 `bad` 是 28×16 的 2 格宽通道迷宫（5 个模块、3 只每 `bugEvery` tick 贪心追蛇头的甲虫）。
+   `bad` 额外允许 H / J / K 任意键朝「当前 / 已排队的转向」前方发射子弹（每 10 tick 一发，1 格 / 2 tick）：
+   打掉 `t` 障碍或甲虫；甲虫主动走进蛇身（不是蛇头）会被顺手修复。`good` 的直线快线没有甲虫和障碍。
+   `l6.rev` 已从 4 升到 5，旧 commit 快照和旧教学进度作废。注意这里的 `W.snakeGame` 是玩家操控的方格蟒蛇，
+   和 `snakes`（第 4 关的「双蛇相扣」演出）是两套互不干涉的状态。
 
 ## 七、成就（每关独立，仅这一局有效）
 

@@ -201,7 +201,10 @@ window.UI = (() => {
   function hud(W) {
     if (!el.lvl) return;
     /* 双蛇相扣演出时给 app 挂个标记：CSS 把飘字挪到舞台下面，别糊住双蛇徽 */
-    if (el.app) el.app.classList.toggle("gf-cine", !!(W && W.snakes));
+    if (el.app) {
+      el.app.classList.toggle("gf-cine", !!(W && W.snakes));
+      el.app.classList.toggle("gf-snake", !!(W && W.snakeGame));
+    }
     if (!W) {                       // 回标题：把上一关的战绩擦干净
       el.lvl.textContent = "—";
       el.bugs.textContent = "0"; el.bugs.className = "gf-val";

@@ -84,6 +84,11 @@
 #gf-app.gf-cine .gf-toast:not(:last-child) { display: none; }
 #gf-app.gf-cine #gf-hint { opacity: 0; }
 #gf-app.gf-touch.gf-cine #gf-toasts { top: 6%; bottom: auto; }
+#gf-app.gf-snake #gf-hud { display: none; }
+#gf-app.gf-snake #gf-hint { display: none; }
+#gf-app.gf-snake #gf-toasts { top: auto; bottom: 8px; max-width: 96vw; }
+#gf-app.gf-snake .gf-toast { font-size: 12px; padding: 4px 10px; }
+#gf-app.gf-snake .gf-toast:not(:last-child) { display: none; }
 
 /* ---------------- 对话框 ----------------
  * 底部一条终端风对话框：左边是 dsh-tui 搬来的 144×144 像素头像，右边逐字台词。

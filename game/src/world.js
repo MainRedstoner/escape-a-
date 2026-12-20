@@ -78,6 +78,18 @@ window.WORLD = (() => {
   const OOM_LIMIT = 5;   // 站在泄漏圈里多少秒 OOM（圈会涨大，留够跑出去的时间）
   const PTR_GRACE = 2;   // 排雷失败被甩出来后，指针忽略玩家碰撞的秒数（别当场又被吸回内部）
 
+  /* ---------------- 第 6 关 · 相位 2：蟒蛇导入模块（方格迷宫） ----------------
+   * W.snakeGame 非空时整局只推进这个模式（和 leakGame 一样冻结外圈）。
+   * 蛇头每 stepEvery tick 前进一格；方向键/WASD 只排队转向（不能直接掉头）。
+   * 模块 o = 导入点：身体 +growPer 格，并 pushCommit 一个 auto 存档；失败 restore 最近存档。
+   * t = 可被 H/J/K 子弹打掉的 TODO 障碍；# = 不可破坏墙；甲虫每 bugEvery tick 追一次蛇头，
+   * 撞蛇头失败重来，撞到蛇身（第 2 节起）反而被顺手修掉。P 在所有模块导入后才是出口。 */
+  const SNAKE_DIRS = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
+  const SNAKE_ORDER = ["up", "down", "left", "right"];
+  const SNAKE_REVERSE = { up: "down", down: "up", left: "right", right: "left" };
+  const SNAKE_SHOT_CD = 10;
+  const SNAKE_BULLET_T = 2;
+
   const keyOf = (L, x, y) => L + "," + x + "," + y;
 
   /* ================= 网格存取 ================= */
@@ -309,7 +321,7 @@ window.WORLD = (() => {
                 vx: 0, vy: 0, dir: 1, lastDx: 1, lastDy: 0,
                 grounded: false, coyote: 0, jumpBuf: 0, dropT: 0, landT: 0,
                 cast: null, dead: false, inv: 0, stun: 0, logCd: 0 },
-      bugs: [], crawlers: [], movers: [], bands: [], leaks: [], ghosts: [], trail: [], snakes: null, leakGame: null,
+      bugs: [], crawlers: [], movers: [], bands: [], leaks: [], ghosts: [], trail: [], snakes: null, leakGame: null, snakeGame: null,
       tools: { test: (lv.tools && lv.tools.test) || 0 },
       commitLog: [], entropy: 0, reverted: 0, kills: 0, seenKinds: {},
       /* 本局统计：只给通关时的成就判定用。不进快照（回档不抹掉「曾经」），重进关卡重新归零。 */
@@ -392,6 +404,8 @@ window.WORLD = (() => {
       ptr: { x: l.at[0] + 0.5 + (l.r0 || 0.5) + 1.2, y: l.at[1] + 0.5, a: 0, cool: 0 } });
     for (const g of (lv.ghosts || [])) W.ghosts.push({ i: 0, x: g.at[0], y: g.at[1], lag: Math.round((g.lag || 5) * STEP_HZ), speed: g.speed || 1, on: !!lv.ghostTrail });
     if (lv.ghostTrail) W.flags.trailOn = true;
+
+    if (lv.snake) W.snakeGame = initSnakeGame(W, lv.snake);
 
     /* 开局先落一个 init commit，否则第一次死亡无处可回 */
     pushCommit(W, "起点 · " + lv.name, true);
@@ -878,6 +892,7 @@ window.WORLD = (() => {
     W.phase = W.phase || 0;
     W.snakes = W.snakes || null;
     W.leakGame = W.leakGame || null;
+    W.snakeGame = W.snakeGame || null;
     for (const lk of (W.leaks || [])) {
       if (!lk.ptr) lk.ptr = { x: lk.x + 0.5 + lk.r + 1.2, y: lk.y + 0.5, a: 0, cool: 0 };
       if (lk.ptr.cool == null) lk.ptr.cool = 0;
@@ -913,9 +928,9 @@ window.WORLD = (() => {
     toast(W, "commit 落好：" + W.commitLog[W.commitLog.length - 1].hash, "good");
     flag(W, "commit");
   }
-  function pushCommit(W, msg, isInit) {
+  function pushCommit(W, msg, isInit, tag) {
     const n = W.commitLog.length;
-    const entry = { hash: U.shortHash(W.seed, n), msg, tag: isInit ? "init" : "manual",
+    const entry = { hash: U.shortHash(W.seed, n), msg, tag: tag || (isInit ? "init" : "manual"),
                     turn: W.tick, x: W.player.x, y: W.player.y,
                     cx: W.player.cx, cy: W.player.cy,
                     kills: W.kills, bugs: W.bugs.length, snap: snap(W) };
@@ -1052,6 +1067,179 @@ window.WORLD = (() => {
     toast(W, "连续 " + LG.ROUNDS + " 轮达标 —— 内存泄漏已解除！", "good");
     note(W, "解除内存泄漏");
     checkPr(W);       // 甲虫早已清零的话，解掉最后一处泄漏才轮到 PR 亮起
+  }
+
+  /* ================= 第 6 关 · 蟒蛇导入模块 ================= */
+  /** 建 W 时给第 6 关相位 2 的变体装上蛇。body[0] 是头；初始身体朝 dir 的反方向排。 */
+  function initSnakeGame(W, cfg) {
+    cfg = cfg || {};
+    const dir = SNAKE_DIRS[cfg.dir] ? cfg.dir : "right";
+    const dv = SNAKE_DIRS[dir];
+    let hx = -1, hy = -1;
+    const modules = [];
+    for (let y = 0; y < W.h; y++) for (let x = 0; x < W.w; x++) {
+      const ch = tile(W, x, y);
+      if (ch === "@") { hx = x; hy = y; }
+      else if (ch === "o") modules.push({ x, y });
+    }
+    if (hx < 0) return null;
+    const body = [];
+    const len = Math.max(2, cfg.length || 3);
+    for (let i = 0; i < len; i++) body.push({ x: hx - dv.x * i, y: hy - dv.y * i });
+    const stepEvery = Math.max(2, cfg.stepEvery || 9);
+    const bugEvery = Math.max(2, cfg.bugEvery || 30);
+    return { body, dir, turns: [], grow: 0, growPer: Math.max(1, cfg.grow || 2),
+             modules, imported: 0,
+             stepEvery, stepT: Math.max(1, cfg.startT == null ? 24 : cfg.startT),
+             bugEvery, bugT: bugEvery,
+             bullets: [], bulletT: 0, shotCd: 0, t: 0 };
+  }
+  function snakeQueueTurn(g, name) {
+    if (!SNAKE_DIRS[name]) return;
+    const last = g.turns.length ? g.turns[g.turns.length - 1] : g.dir;
+    if (name === last || name === SNAKE_REVERSE[last]) return;
+    if (g.turns.length < 2) g.turns.push(name);
+  }
+  function snakeBodyIndex(g, x, y) {
+    for (let i = 0; i < g.body.length; i++)
+      if (g.body[i].x === x && g.body[i].y === y) return i;
+    return -1;
+  }
+  /** 撞了就是「失败」：不弹死亡界面、不记死亡次数，直接 restore 最近一次自动存档。 */
+  function snakeFail(W, why) {
+    let c = null;
+    for (let i = W.commitLog.length - 1; i >= 0; i--) {
+      if (!W.commitLog[i].stashed) { c = W.commitLog[i]; break; }
+    }
+    sfx("fail");
+    if (c && c.snap) {
+      restore(W, c.snap);
+      toast(W, "导入失败：" + why + " —— 回到上一个自动存档（" + c.hash + "）", "bad");
+      note(W, "蟒蛇导入失败：" + why);
+    } else die(W, why);
+  }
+  function snakeImportModule(W, g, x, y) {
+    setTile(W, x, y, ".");
+    g.imported++;
+    const total = g.modules.length;
+    if (g.imported >= total) W.prReady = true;
+    note(W, "导入模块 " + g.imported + "/" + total + "（身体 +" + g.growPer + " 格）");
+    /* 先改完模块 / 长度 / prReady，再快照 —— 读档回来正好是「刚导入完」这一刻。 */
+    pushCommit(W, "导入模块 " + g.imported + "/" + total + " · 自动存档", false, "auto");
+    sfx("uiOk");
+    toast(W, "导入模块 " + g.imported + "/" + total + " —— 身体 +" + g.growPer + " 格，已自动存档", "good");
+    if (g.imported >= total) {
+      sfx("unlock");
+      toast(W, "全部模块已导入 —— PR 出口已亮，去踩 P 通关！", "good");
+    }
+    return true;
+  }
+  function snakeAdvance(W, g) {
+    if (g.turns.length) g.dir = g.turns.shift();
+    const d = SNAKE_DIRS[g.dir], h = g.body[0];
+    const nx = h.x + d.x, ny = h.y + d.y;
+    if (!inb(W, nx, ny)) { snakeFail(W, "撞出地图边界"); return false; }
+    const ch = tile(W, nx, ny);
+    if (ch === "#") { snakeFail(W, "撞上不可破坏障碍物"); return false; }
+    if (ch === "t") { snakeFail(W, "撞上可破坏障碍物（先按 H/J/K 开火打掉）"); return false; }
+    if (ch === "P") {
+      if (!W.prReady) {
+        snakeFail(W, "PR 门还没解锁 —— 还有 " + (g.modules.length - g.imported) + " 个模块没导入");
+        return false;
+      }
+      win(W);
+      return false;
+    }
+    const hitBug = bugAt(W, nx, ny);
+    if (hitBug) { snakeFail(W, "蛇头撞上了「" + BUGS.get(hitBug.kind).label + "」"); return false; }
+    const eating = ch === "o";
+    if (eating) g.grow += g.growPer;
+    const stays = g.grow > 0;
+    const n = g.body.length;
+    const end = stays ? n : n - 1;             // 不增长时尾巴这一格会腾出来
+    for (let i = 0; i < end; i++) {
+      if (g.body[i].x === nx && g.body[i].y === ny) { snakeFail(W, "咬到了自己的身体"); return false; }
+    }
+    g.body.unshift({ x: nx, y: ny });
+    if (stays) g.grow--; else g.body.pop();
+    const p = W.player;
+    p.x = nx + 0.5; p.y = ny + 1 - P_S; p.cx = nx; p.cy = ny; p.vx = 0; p.vy = 0;
+    if (eating) return snakeImportModule(W, g, nx, ny);
+    return true;
+  }
+  function snakeShoot(W, g) {
+    /* 刚排队、还没走出来的那一步转向，也算「蛇头前方」—— 不然按了下再按 H 会朝背后打。 */
+    const d = SNAKE_DIRS[g.turns.length ? g.turns[0] : g.dir], h = g.body[0];
+    g.bullets.push({ x: h.x, y: h.y, dx: d.x, dy: d.y });
+    g.shotCd = SNAKE_SHOT_CD;
+    sfx("cast");
+  }
+  function snakeMoveBullets(W, g) {
+    for (let i = g.bullets.length - 1; i >= 0; i--) {
+      const b = g.bullets[i];
+      b.x += b.dx; b.y += b.dy;
+      if (!inb(W, b.x, b.y)) { g.bullets.splice(i, 1); continue; }
+      const bug = bugAt(W, b.x, b.y);
+      if (bug) {
+        removeBug(W, bug); W.kills++;
+        sfx("fix"); note(W, "子弹修掉一只「" + BUGS.get(bug.kind).label + "」");
+        g.bullets.splice(i, 1); continue;
+      }
+      const ch = tile(W, b.x, b.y);
+      if (ch === "t") {
+        setTile(W, b.x, b.y, ".");
+        sfx("boom"); note(W, "子弹打掉一块可破坏障碍物");
+        g.bullets.splice(i, 1); continue;
+      }
+      if (ch === "#" || ch === "o" || ch === "P") { g.bullets.splice(i, 1); continue; }
+    }
+  }
+  /** 甲虫朝蛇头贪心走一格：踩到蛇头失败；踩到蛇身（不是头）就被修复。 */
+  function snakeMoveBugs(W, g) {
+    for (const b of W.bugs.slice()) {
+      if (W.bugs.indexOf(b) < 0) continue;
+      let bi = snakeBodyIndex(g, b.x, b.y);
+      if (bi === 0) { snakeFail(W, "甲虫撞上了蛇头"); return false; }
+      if (bi > 0) { removeBug(W, b); W.kills++; sfx("fix"); note(W, "甲虫撞上蛇身，被修复了"); continue; }
+      const h = g.body[0];
+      let pick = null, pd = 1e9;
+      for (const nm of SNAKE_ORDER) {
+        const d = SNAKE_DIRS[nm], nx = b.x + d.x, ny = b.y + d.y;
+        if (!inb(W, nx, ny)) continue;
+        const ch = tile(W, nx, ny);
+        if (ch === "#" || ch === "t" || ch === "o" || ch === "P") continue;
+        if (bugAt(W, nx, ny)) continue;
+        const dd = Math.abs(nx - h.x) + Math.abs(ny - h.y);
+        if (dd < pd) { pd = dd; pick = { x: nx, y: ny }; }
+      }
+      if (!pick) continue;
+      bi = snakeBodyIndex(g, pick.x, pick.y);
+      if (bi === 0) { snakeFail(W, "甲虫撞上了蛇头"); return false; }
+      if (bi > 0) { removeBug(W, b); W.kills++; sfx("fix"); note(W, "甲虫撞上蛇身，被修复了"); continue; }
+      b.x = pick.x; b.y = pick.y; b.sx = pick.x; b.sy = pick.y; b.hx = pick.x; b.hy = pick.y;
+    }
+    return true;
+  }
+  function tickSnakeGame(W) {
+    const g = W.snakeGame, I = U.Input;
+    if (!g) return;
+    g.t++;
+    for (const nm of SNAKE_ORDER) if (I.hit(nm)) snakeQueueTurn(g, nm);
+    if (g.shotCd > 0) g.shotCd--;
+    if (!W.flags.depsDone && g.shotCd <= 0 &&
+        (I.hit("fix") || I.hit("log") || I.hit("test"))) snakeShoot(W, g);
+    g.bulletT++;
+    if (g.bulletT >= SNAKE_BULLET_T) { g.bulletT = 0; snakeMoveBullets(W, g); }
+    if (g.stepT > 0) g.stepT--;
+    if (g.stepT <= 0) {
+      g.stepT = g.stepEvery;
+      if (!snakeAdvance(W, g)) return;
+    }
+    g.bugT--;
+    if (g.bugT <= 0) {
+      g.bugT = g.bugEvery;
+      if (!snakeMoveBugs(W, g)) return;
+    }
   }
 
   /* ================= 死亡 ================= */
@@ -1400,6 +1588,8 @@ window.WORLD = (() => {
     if (W.player.dead) return;
     /* 在泄漏内部排雷时外圈整体冻结，只推进小游戏 */
     if (W.leakGame) { tickLeakGame(W); return; }
+    /* 第 6 关相位 2：整局交给蟒蛇，外圈同样冻结 */
+    if (W.snakeGame) { tickSnakeGame(W); return; }
     const p = W.player;
     syncCell(p);
     const ocx = p.cx, ocy = p.cy, wasGrounded = p.grounded;
@@ -1664,10 +1854,11 @@ window.WORLD = (() => {
     if (W.onWin) W.onWin();
   }
 
-  /* ================= 第 4 关 · 第二相位 =================
-   * PR 门把玩家传送到一张新图：依赖链踩通（depsDone）→ 奖励关（一座桥 + 双蛇相扣）；
-   * 没踩通 → 黑暗迷宫。跨相位保留击杀 / 熵 / 回档数 / 图鉴 / commit 历史 / RNG，
-   * 地图 / 虫群 / 光照 / 事件 / 教学全换成新相位的。整份世界仍可 JSON 快照，回档照常。 */
+  /* ================= 第 4 / 6 关 · 第二相位 =================
+   * PR 门把玩家传送到一张新图：l4 按依赖链踩通（depsDone）→ 奖励关（双蛇相扣）/ 黑暗迷宫；
+   * l6 同样按依赖通没通分支：good 是自动直行的蟒蛇模块快线，bad 是蟒蛇模块迷宫。
+   * 跨相位保留击杀 / 熵 / 回档数 / 图鉴 / commit 历史 / RNG，地图 / 虫群 / 光照 / 事件 /
+   * 教学全换成新相位的。整份世界仍可 JSON 快照，回档照常。 */
   function enterPhase2(W) {
     const p2 = LEVELS[W.li].phase2;
     const good = !!W.flags.depsDone;
@@ -1685,10 +1876,23 @@ window.WORLD = (() => {
     W.phase = 1;
     W.flags.depsDone = depsDone;   // 记录「是怎么进来的」，快照 / 回档都带着
     W.fired = {};                  // 新相位的事件重新武装
+    U.Input.unscramble(); U.Input.clear();   // 新相位不继承相位 1 还没散掉的键位打乱
     updateLight(W);
-    pushCommit(W, good ? "分支合并 · 依赖全通，双蛇相扣" : "分支合并 · 依赖没通，掉进黑暗迷宫");
+    const snake = !!variant.snake;
+    if (snake) {
+      pushCommit(W, good ? "自动存档 · 依赖通了，模块直线快线" : "自动存档 · 依赖没通，打开模块迷宫", false, "auto");
+    } else {
+      pushCommit(W, good ? "分支合并 · 依赖全通，双蛇相扣" : "分支合并 · 依赖没通，掉进黑暗迷宫", false, "auto");
+    }
     if (W.onPhase) W.onPhase(W.phaseKind);
-    toast(W, good ? "依赖链全通 —— PR 把你送上一座干净的桥" : "依赖没踩通 —— PR 把你甩进了一座黑暗迷宫", good ? "good" : "bad");
+    if (snake) {
+      toast(W, good
+        ? "依赖全通 —— 前方一条直道：模块排成直线，不转向也会自动走到头；方向键／WASD 随时可以接管"
+        : "依赖没通 —— 模块迷宫：方向键／WASD 转向，H/J/K 朝蛇头前方开火；甲虫撞上蛇身会被顺手修复",
+        good ? "good" : "bad");
+    } else {
+      toast(W, good ? "依赖链全通 —— PR 把你送上一座干净的桥" : "依赖没踩通 —— PR 把你甩进了一座黑暗迷宫", good ? "good" : "bad");
+    }
   }
 
   /* ================= 第 4 关 · 双蛇相扣 =================
@@ -2013,7 +2217,7 @@ window.WORLD = (() => {
   function sfx(cue) { if (window.GSFX) GSFX.play(cue); }
 
   return {
-    STEP_HZ, DT, BUG_HIT, OOM_LIMIT, LG, bindLevels, create, tick, act, tutAck, tutNow,
+    STEP_HZ, DT, BUG_HIT, OOM_LIMIT, LG, SNAKE_DIRS, bindLevels, create, tick, act, tutAck, tutNow,
     talkNow, talkNext,
     revert, snap, restore, pushCommit, doCommit, atCommitTile,
     tile, look, setTile, dyn, observed, brightness, memLeft, fogR, updateLight, solidAt, bugBlock, isPitAt, supportAt,
