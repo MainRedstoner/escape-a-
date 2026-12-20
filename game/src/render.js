@@ -24,7 +24,7 @@ window.RENDER = (() => {
   let bgCache = null, bgSeed = -1;
   const parts = [];
   let runPhase = 0, landK = 0, prevGrounded = true;
-  let showBox = false;               // 调试：显示玩家判定箱（B 键 / ?box=1）
+  let showBox = false;               // 调试：显示玩家判定箱（仅 ?box=1 时，B 键可切）
   const PW = 0.66, P_H = 0.12, P_S = 0.533;   // 和 world.js 的判定箱保持一致（宽 / 胸口沿 / 阴影-支撑沿）
 
   function attach(canvas) {
@@ -1082,7 +1082,7 @@ window.RENDER = (() => {
     }
     /* 光圈边缘交给 drawFog 的整屏遮罩处理，这里不再单独压一层 */
 
-    /* 调试：判定箱（B 键 / ?box=1 开关）。画在光圈之后，黑暗里也看得清。
+    /* 调试：判定箱（?box=1 启动才可用，B 键开关）。画在光圈之后，黑暗里也看得清。
      * 黄框 = 玩家判定箱，world.js 的 yTop/yBot（宽 PW，胸口侧 P_H，阴影/支撑侧 P_S）——
      * 箱下边、物理碰撞沿、阴影下缘切线三者合一，贴墙 / 落地时都停在方块表面上。
      * 红框 = 甲虫致死盒（0.6×0.6，中心跟甲虫的连续位置 sx/sy 走）——
@@ -2045,7 +2045,7 @@ window.RENDER = (() => {
   }
   function memoPlayerReset() { for (const k in memo) delete memo[k]; cam.init = false; }
 
-  /** 调试：判定箱显隐。带参 = 直接设定（?box=1），无参 = 翻转（B 键） */
+  /** 调试：判定箱显隐。带参 = 直接设定（?box=1），无参 = 翻转（仅在 ?box=1 时由 B 键调用） */
   function debugBox(on) {
     showBox = on === undefined ? !showBox : !!on;
     return showBox;

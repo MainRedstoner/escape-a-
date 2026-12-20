@@ -34,6 +34,8 @@ window.BUGFIX = (() => {
   /* ?perf=1：右上角显示实测帧率与 RENDER.draw 耗时（只读，不碰玩法） */
   const perfOn = params.perf != null && !/^(0|off|no)$/i.test(params.perf);
   let perfEl = null, perfN = 0, perfDraw = 0, perfT = 0;
+  /* 判定箱调试只认 ?box=1：初始是否显示、B 键能不能切换都由它决定。 */
+  const boxDev = params.box === "1";
   function perfFrame(dt, drawMs) {
     if (!perfOn) return;
     if (!perfEl) perfEl = document.getElementById("gf-perf");
@@ -73,7 +75,7 @@ window.BUGFIX = (() => {
   }
   function init(app) {
     mounted = app;
-    RENDER.debugBox(params.box != null && !/^(0|off|no)$/i.test(params.box));
+    RENDER.debugBox(boxDev);
 
     UI.init(ctl);
     if (window.GTOUCH) GTOUCH.init();       // 触屏控件层（?touch=1 可强开，仅叠 DOM，不碰存档）
@@ -143,7 +145,7 @@ window.BUGFIX = (() => {
   /** 逻辑动作的统一分发：物理键盘和触屏按钮都汇到这里，按当前界面解释。
    *  移动类（left/right/...）不在这消费 —— world.js 每 tick 读 held。 */
   function handleLogical(name) {
-    if (name === "box") { RENDER.debugBox(); return; }   // 调试：判定箱显隐，任何界面都能切
+    if (name === "box") { if (boxDev) RENDER.debugBox(); return; }   // 只有 ?box=1 时才允许 B 键切判定箱
     if (state === "play") {
       /* 泄漏内部排雷：移动由 world tick 读 hit 消费，这里只放行菜单，屏蔽修/测/log/commit */
       if (W.leakGame) { if (name === "menu") return ctl.openMenu(); return; }
