@@ -599,12 +599,22 @@ window.WORLD = (() => {
     flag(W, "kill");
     checkPr(W);
   }
+  /** 还没解决的内存泄漏数：只有 lk.on 变 false 才算解除。 */
+  function leaksLeft(W) {
+    let n = 0;
+    for (const lk of (W.leaks || [])) if (lk.on) n++;
+    return n;
+  }
   function checkPr(W, quiet) {
-    if (W.bugs.length === 0 && !W.prReady) {
-      W.prReady = true; sfx("unlock");
-      if (!quiet) toast(W, "甲虫清零 —— PR 解锁，去踩亮着的 PR 门", "good");
-      for (const pr of W.prs) note(W, "PR 门亮在 " + pr.x + "," + pr.y);
+    if (W.prReady || W.bugs.length > 0) return;
+    const leaking = leaksLeft(W);
+    if (leaking > 0) {
+      if (!quiet) toast(W, "甲虫清零了，但还有 " + leaking + " 处内存泄漏没解决 —— PR 门还没开", "warn");
+      return;
     }
+    W.prReady = true; sfx("unlock");
+    if (!quiet) toast(W, "甲虫清零、内存泄漏全部解除 —— PR 解锁，去踩亮着的 PR 门", "good");
+    for (const pr of W.prs) note(W, "PR 门亮在 " + pr.x + "," + pr.y);
   }
 
   function randomTileNear(W, cx, cy, rad, min) {
@@ -859,6 +869,8 @@ window.WORLD = (() => {
       if (!lk.ptr) lk.ptr = { x: lk.x + 0.5 + lk.r + 1.2, y: lk.y + 0.5, a: 0, cool: 0 };
       if (lk.ptr.cool == null) lk.ptr.cool = 0;
     }
+    /* 旧快照可能按旧规则把 PR 点亮了：只要还有未解决的内存泄漏就收回 */
+    if (W.prReady && leaksLeft(W) > 0) W.prReady = false;
     W.mutatePts = W.mutatePts || [];
     W.curDialog = -1; W.talkLine = 0; W.tutArm = 0;
     syncCell(W.player);
@@ -1024,6 +1036,7 @@ window.WORLD = (() => {
     sfx("unlock");
     toast(W, "连续 " + LG.ROUNDS + " 轮达标 —— 内存泄漏已解除！", "good");
     note(W, "解除内存泄漏");
+    checkPr(W);       // 甲虫早已清零的话，解掉最后一处泄漏才轮到 PR 亮起
   }
 
   /* ================= 死亡 ================= */
@@ -1302,14 +1315,16 @@ window.WORLD = (() => {
     if (ch === "d") checkDep(W);
     if (ch === "!" ) { die(W, "404：那个 PR 门是画上去的"); return; }
     if (ch === "P") {
-      /* 通关只看 PR 门是否激活（虫清零），教学没走完也不拦 */
+      /* 通关只看 PR 门是否激活（虫清零、且没有未解决的内存泄漏），教学没走完也不拦 */
       if (W.prReady) {
         /* 第 4 关：PR 不是终点，是传送门 —— 依赖踩对进双蛇相扣奖励关，踩错进黑暗迷宫 */
         if (!W.phase && LEVELS[W.li].phase2) { enterPhase2(W); return; }
         win(W); return;
       }
       if (W.pDeadly) { die(W, "PR 没解锁就提交 —— CI 当场把你挂了"); return; }
-      toast(W, "PR 门还没解锁：还剩 " + W.bugs.length + " 只甲虫", "warn");
+      const leaking = leaksLeft(W);
+      if (W.bugs.length === 0 && leaking > 0) toast(W, "PR 门还没解锁：还有 " + leaking + " 处内存泄漏没解决", "warn");
+      else toast(W, "PR 门还没解锁：还剩 " + W.bugs.length + " 只甲虫" + (leaking ? "、" + leaking + " 处内存泄漏" : ""), "warn");
     }
     if (ch === "j") {
       const down = W.gravity > 0 ? 1 : -1;

@@ -30,7 +30,7 @@ window.TILES = (() => {
     "~": { label: "深坑", hint: "删干净了，但没测。掉下去就没了。", pit: true },
     "l": { label: "还亮着的旧屏幕", hint: "上面那个显示器一直没人关，它周围永远看得见。", lamp: 2.6 },
     "o": { label: "commit 点", hint: "踩上去按 空格 落一个 commit —— 你的救命稻草。", commit: true, lamp: 1.3 },
-    "P": { label: "PR 门", hint: "甲虫清空前它是灰的；踩一个没解锁的 PR 会有惊喜。", pr: true, lamp: 1.2 },
+    "P": { label: "PR 门", hint: "甲虫没清零、或还有未解决的内存泄漏时，它是灰的；踩一个没解锁的 PR 会有惊喜。", pr: true, lamp: 1.2 },
     "x": { label: "玻璃渣", hint: "散落的一地 `undefined`，踩上去就扎死。", pit: true, trap: "spike" },
 
     "\"": { label: "假墙", hint: "看着是墙，其实是一行注释掉的代码 —— 能走过去。", solid: false, look: "#" },
