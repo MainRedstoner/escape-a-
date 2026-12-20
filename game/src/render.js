@@ -1840,8 +1840,10 @@ window.RENDER = (() => {
     ctx.strokeStyle = "#59595f"; ctx.lineWidth = 1; ctx.stroke();
     ctx.restore();
 
-    /* 普通障碍边界：只在墙格与非墙格交界的一侧画一条白线（相邻墙格之间不画）。 */
-    const wallAt = (x, y) => x >= 0 && y >= 0 && x < w && y < h && WORLD.tile(W, x, y) === "#";
+    /* 普通障碍边界：只在障碍（# 或红色可破坏块）与空白格交界的一侧画一条白线；
+       相邻障碍之间不画。可破坏块被打掉后变成空地，旁边普通障碍的白线会自然补上。 */
+    const wallAt = (x, y) => x >= 0 && y >= 0 && x < w && y < h &&
+      (WORLD.tile(W, x, y) === "#" || WORLD.tile(W, x, y) === "t");
     ctx.save();
     ctx.beginPath();
     for (let y = Math.max(0, sy0 - 1); y <= Math.min(h - 1, sy1 + 1); y++)
