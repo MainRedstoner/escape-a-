@@ -71,6 +71,7 @@ window.WORLD = (() => {
    * 内部：8x8 矩阵操作指针，每轮「自由 3 秒 → 高亮安全区 → 2 秒内站进去」，
    * 连续完成 LG.ROUNDS 轮解除泄漏；失败则退回外圈、重置 OOM 并在附近召一只虫。 */
   const LG = { SIZE: 8, ROUNDS: 3, FREE: 3, SAFE: 2, SAFE_W: 2, SAFE_H: 2 };
+  const OOM_LIMIT = 5;   // 站在泄漏圈里多少秒 OOM（圈会涨大，留够跑出去的时间）
 
   const keyOf = (L, x, y) => L + "," + x + "," + y;
 
@@ -947,11 +948,11 @@ window.WORLD = (() => {
     let tx = lk.x + 0.5 + Math.cos(pt.a) * orb;
     let ty = lk.y + 0.5 + Math.sin(pt.a) * orb;
     const d = U.dist(p.x, p.y, pt.x, pt.y);
-    if (d < 3 && d > 0.001) { tx = pt.x + (pt.x - p.x) / d * 2.5; ty = pt.y + (pt.y - p.y) / d * 2.5; }
+    if (d < 2 && d > 0.001) { tx = pt.x + (pt.x - p.x) / d * 1.6; ty = pt.y + (pt.y - p.y) / d * 1.6; }
     tx = U.clamp(tx, 0.5, W.w - 0.5); ty = U.clamp(ty, 0.5, W.h - 0.5);
-    const k = Math.min(1, DT * 3);
+    const k = Math.min(1, DT * 2.5);
     pt.x += (tx - pt.x) * k; pt.y += (ty - pt.y) * k;
-    return U.dist(p.x, p.y, pt.x, pt.y) < 0.9;
+    return U.dist(p.x, p.y, pt.x, pt.y) < 1.3;
   }
   function enterLeakGame(W, li) {
     W.leakGame = { li, round: 0, phase: "free", t: 0, ptr: { x: 3, y: 3 }, safe: null };
@@ -1496,7 +1497,7 @@ window.WORLD = (() => {
       const was = W.flags.o2 || 0;
       W.flags.o2 = was + DT;
       if (Math.floor(was) !== Math.floor(W.flags.o2)) sfx("tick");
-      if (W.flags.o2 > 3) { die(W, "在泄漏区里待太久，OOM"); return; }
+      if (W.flags.o2 > OOM_LIMIT) { die(W, "在泄漏区里待太久，OOM"); return; }
     } else if (W.flags.o2) W.flags.o2 = Math.max(0, W.flags.o2 - 2 * DT);
 
     /* 历史幽灵：循环重放玩家 lag 秒前走过的路 */
@@ -1960,7 +1961,7 @@ window.WORLD = (() => {
   function sfx(cue) { if (window.GSFX) GSFX.play(cue); }
 
   return {
-    STEP_HZ, DT, BUG_HIT, bindLevels, create, tick, act, tutAck, tutNow,
+    STEP_HZ, DT, BUG_HIT, OOM_LIMIT, bindLevels, create, tick, act, tutAck, tutNow,
     talkNow, talkNext,
     revert, snap, restore, pushCommit, doCommit, atCommitTile,
     tile, look, setTile, dyn, observed, brightness, memLeft, fogR, updateLight, solidAt, bugBlock, isPitAt, supportAt,

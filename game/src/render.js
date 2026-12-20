@@ -111,6 +111,7 @@ window.RENDER = (() => {
     drawTiles(W, x0, y0, cols, rowsN);
     drawHazardsBack(W, x0, y0, cols, rowsN);
     drawEntities(W);               // 无条件渲染所有甲虫，但会被后面的黑暗遮罩挡住
+    drawLeakPtrs(W);               // 泄漏指针：放在遮罩前，黑暗里自然看不见
     drawParticles();
     ctx.restore();
 
@@ -127,7 +128,6 @@ window.RENDER = (() => {
     drawHeisen(W);                 // 海森堡虫：黑暗里显形 / 被观测卡住时实画
     drawSnakes(W);                 // 双蛇相扣：奖励关的演出，穿黑暗可见
     drawPlayer(W, dt);             // 玩家在最上层（判定框 / 施法环也跟着在最上层）
-    drawLeakPtrs(W);               // 泄漏源旁躲避玩家的指针
     drawOOM(W);                    // 站在泄漏里时头顶的 OOM 倒计时
     ctx.restore();
 
@@ -1680,7 +1680,7 @@ window.RENDER = (() => {
   function drawOOM(W) {
     const o2 = W.flags.o2 || 0;
     if (o2 <= 0 || W.leakGame) return;
-    const p = W.player, left = Math.max(0, 3 - o2);
+    const p = W.player, left = Math.max(0, WORLD.OOM_LIMIT - o2);
     const x = p.x * TS, y = (p.y - 0.9) * TS;
     ctx.save();
     ctx.font = "bold " + Math.floor(TS * 0.4) + "px monospace";
