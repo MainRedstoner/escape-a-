@@ -1112,6 +1112,7 @@ window.WORLD = (() => {
   const SNAKE_FAIL_FLASH_T = Math.round(0.6 * STEP_HZ);
   const SNAKE_FAIL_WAIT_T = STEP_HZ;
   const SNAKE_FAIL_PAN_T = STEP_HZ;
+  const SNAKE_RESUME_WAIT_T = STEP_HZ;  // 镜头到位、蛇出现的同一刻再停 1s 才恢复移动
 
   /** 撞了就是「失败」：不弹死亡界面、不记死亡次数；先闪红光，动画走完再 restore 最近一次自动存档。 */
   function snakeFail(W, why) {
@@ -1251,6 +1252,10 @@ window.WORLD = (() => {
       f.t++;
       if (f.t >= f.flashT + f.waitT + f.panT) {
         restore(W, f.snap);
+        /* 到位这一 tick 蛇就出现；把暂停补到「到位满 1s」再恢复移动。原 stepT 照旧走，
+           所以相对虫子的节奏和回档点一致，不会因为这段等待被改写。 */
+        const g2 = W.snakeGame;
+        if (g2) g2.introT = Math.max(0, SNAKE_RESUME_WAIT_T - (g2.stepT || 0));
         toast(W, "导入失败：" + f.why + " —— 回到上一个自动存档（" + f.hash + "）", "bad");
         note(W, "蟒蛇导入失败：" + f.why);
       }
