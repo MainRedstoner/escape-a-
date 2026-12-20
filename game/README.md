@@ -89,6 +89,7 @@ game/src/tiles.js     地块图例：一个字符 = 一种地形，纯数据
 game/src/bugs.js      甲虫种类表 + AI（ai(W,b) 只碰 W 给的窄接口）
 game/src/world.js     世界：建关 / 推进 tick / 照明记忆 / console.log 探针 / commit 快照 / 回档 / 教学对话
 game/src/levels.js    关卡数据（纯 ASCII 地图 + 机关 + 事件 + 对话），见文件头字段说明
+game/src/achievements.js  每关独立、只算这一局的成就判定（通关时读 W.runStats，不写存档）
 game/src/render.js    只负责画：俯视 / 横版两套地块、虫、光、探针、后期（闪白 / 抖屏）
 game/src/ui.js        只负责 DOM：HUD、九个弹窗、图鉴、对话框
 game/src/touch.js     触屏层：万向调速摇杆 + 虚拟按键 + 键位布局调试（检测到触屏才挂出来）
@@ -168,7 +169,25 @@ URL 参数：`game/index.html?level=3` 直跳某关简报（未解锁会被拽�
    还有未解决的内存泄漏时不开门。`resolveLeak` 解掉之后会重新 `checkPr`；旧快照里若 `prReady` 为真但仍有活跃泄漏，
    `restore` 时会把它收回。
 
-## 七、以后怎么接进视觉小说
+## 七、成就（每关独立，仅这一局有效）
+
+通关弹窗（最后一关是全通弹窗）里显示本关成就：这一局拿到的亮起，没拿到的灰着。判定在
+`ACHIEVE.forLevel(W)`，**不写 GSAVE**；计数来自 `W.runStats`（`deaths / leakFails / crawlerTriggers /
+logUses / manualCommits / depsSolved`），它在 `SNAP_SKIP` 里：回档不会洗掉「曾经做过」，重进关卡则归零。
+
+| 成就 | 适用范围 | 条件 |
+| --- | --- | --- |
+| 漏网之鱼 | 全部 | 合并时 `W.bugs` 或隐藏的 `W.crawlers` 还有剩 |
+| 完美收工 | 全部 | 合并时 `W.bugs` 和 `W.crawlers` 都清空 |
+| 深藏不露 | l3 / l5 | `crawlerTriggers === 0`（从未触发爬墙虫） |
+| pip install -r | l4 | 依赖链全通（`flags.depsDone`） |
+| ModuleNotFoundError | l4 | 没通依赖且 `depsSolved === 0`（一个依赖都没踩通） |
+| Segmentation fault | l5 | 排雷曾经失败过（`leakFails > 0`） |
+| 一网打尽 | 全部 | 没有手动落过 commit（`manualCommits === 0`；系统 init / 相位传送不算） |
+| (no output) | 全部 | 没丢过 console.log 探针（`logUses === 0`） |
+| 速通玩家 | 全部 | `deaths === 0 && leakFails === 0` |
+
+## 八、以后怎么接进视觉小说
 
 `BUGFIX.mount(container)` 会自建 canvas 与输入接线，宿主只要给一个容器 div：
 

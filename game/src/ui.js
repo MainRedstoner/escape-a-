@@ -17,8 +17,8 @@ window.UI = (() => {
                "start", "pick", "wipe", "undo-wipe", "levels", "pick-back", "pick-commits", "title-commits",
                "brief-name", "brief-text", "brief-new", "brief-go",
                "death-title", "death-why", "death-commits", "death-latest", "death-restart", "death-title-btn",
-               "win-stats", "win-note", "win-next", "win-replay", "win-title",
-               "end-stats", "end-title", "end-again",
+               "win-stats", "win-achv", "win-note", "win-next", "win-replay", "win-title",
+               "end-stats", "end-achv", "end-title", "end-again",
                "codex-bugs", "codex-tiles", "codex-back",
                "menu-resume", "menu-revert", "menu-replay", "menu-pick", "menu-title",
                "revert-commits", "revert-back"];
@@ -311,11 +311,41 @@ window.UI = (() => {
     show("m-death");
   }
 
-  function win(lv, stats, hasNext) {
+  /* 成就只在过关弹窗里出现：每关独立、只算这一局，不写 GSAVE。 */
+  function achvBlock(box, list) {
+    if (!box) return;
+    box.textContent = "";
+    box.style.display = list && list.length ? "" : "none";
+    if (!list || !list.length) return;
+    const got = list.filter(a => a.got).length;
+    const h = document.createElement("div");
+    h.className = "gf-achv-head";
+    h.textContent = "本局成就  " + got + " / " + list.length;
+    box.appendChild(h);
+    const grid = document.createElement("div");
+    grid.className = "gf-achv-list";
+    for (const a of list) {
+      const it = document.createElement("div");
+      it.className = "gf-achv-item " + (a.got ? "gf-achv-got" : "gf-achv-miss");
+      const mark = document.createElement("span");
+      mark.className = "gf-achv-mark"; mark.textContent = a.got ? "★" : "☆";
+      const body = document.createElement("div");
+      const nm = document.createElement("div");
+      nm.className = "gf-achv-name"; nm.textContent = a.name;
+      const ds = document.createElement("div");
+      ds.className = "gf-achv-desc"; ds.textContent = a.desc;
+      body.appendChild(nm); body.appendChild(ds);
+      it.appendChild(mark); it.appendChild(body); grid.appendChild(it);
+    }
+    box.appendChild(grid);
+  }
+
+  function win(lv, stats, hasNext, achv) {
     if (el["win-stats"]) {
       el["win-stats"].textContent =
         "用时 " + U.mmss(stats.sec) + " · 死亡 " + stats.deaths + " 次 · 回档 " + stats.reverts +
         " 次（熵 " + stats.entropy + "）· 修掉 " + stats.kills + " 只甲虫";
+      achvBlock(el["win-achv"], achv);
       el["win-note"].textContent = hasNext ? "下一关会更阴 —— 山是有记忆的。" : "";
       el["win-next"].style.display = hasNext ? "" : "none";
       el["win-next"].textContent = hasNext ? "下一关（Enter）" : "已到底";
@@ -323,7 +353,7 @@ window.UI = (() => {
     show("m-win");
   }
 
-  function end(progress, total) {
+  function end(progress, total, achv) {
     if (el["end-stats"]) {
       el["end-stats"].textContent =
         "六关全部合入 main\n" +
@@ -332,6 +362,7 @@ window.UI = (() => {
         "修掉的甲虫 " + total.kills + " 只\n" +
         "落过的 commit " + total.commits + " 个\n" +
         "图鉴收录 " + Object.keys(progress.codex || {}).length + " / " + Object.keys(BUGS.KINDS).length + " 种";
+      achvBlock(el["end-achv"], achv);
     }
     show("m-end");
   }

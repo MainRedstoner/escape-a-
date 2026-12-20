@@ -241,6 +241,7 @@ window.BUGFIX = (() => {
         UI.death(W, i => doRevert(i));
       };
       W.onWin = () => {
+        const achv = window.ACHIEVE ? ACHIEVE.forLevel(W) : [];
         GSAVE.noteCodex(W.seenKinds);
         const hasNext = li + 1 < LEVELS.length;
         GSAVE.finishLevel(lv.id, { deaths: runDeaths, reverts: W.reverted, sec: playSec,
@@ -248,8 +249,8 @@ window.BUGFIX = (() => {
         RENDER.flash("white", 0.7);
         state = hasNext ? "win" : "end";
         try { GSFX.stopHum(); } catch (e) {}
-        if (hasNext) UI.win(lv, { sec: playSec, deaths: runDeaths, reverts: W.reverted, entropy: W.entropy, kills: W.kills }, hasNext);
-        else UI.end(GSAVE.load(), GSAVE.load().total);
+        if (hasNext) UI.win(lv, { sec: playSec, deaths: runDeaths, reverts: W.reverted, entropy: W.entropy, kills: W.kills }, hasNext, achv);
+        else UI.end(GSAVE.load(), GSAVE.load().total, achv);
       };
       playSec = 0; runDeaths = 0; acc = 0;
       if (saved.length) {

@@ -312,6 +312,8 @@ window.WORLD = (() => {
       bugs: [], crawlers: [], movers: [], bands: [], leaks: [], ghosts: [], trail: [], snakes: null, leakGame: null,
       tools: { test: (lv.tools && lv.tools.test) || 0 },
       commitLog: [], entropy: 0, reverted: 0, kills: 0, seenKinds: {},
+      /* 本局统计：只给通关时的成就判定用。不进快照（回档不抹掉「曾经」），重进关卡重新归零。 */
+      runStats: { deaths: 0, leakFails: 0, crawlerTriggers: 0, logUses: 0, manualCommits: 0, depsSolved: 0 },
       tick: 0, seed: opts.seed || (1234 + li * 77), rng: U.rngNew(opts.seed || (1234 + li * 77)),
       fired: {}, notes: [], toasts: [], flags: {}, tutFlags: {}, tutStep: 0,
       tutArm: 0, talkStep: 0, talkLine: 0,
@@ -662,6 +664,7 @@ window.WORLD = (() => {
       t: 0, lightR: LOG_LIGHT_R, seed: W.idc++
     });
     p.logCd = 1.375;
+    W.runStats.logUses++;
     sfx("log");
     flag(W, "log");
     note(W, "console.log 丢出：恒速直线飞，位移 " + steps + " 格");
@@ -738,7 +741,7 @@ window.WORLD = (() => {
    * 这两样都不进快照，否则快照会自我嵌套、把 localStorage 撑爆。 */
   const SNAP_SKIP = { api: 1, lampCov: 1, toasts: 1, tutStep: 1, tutFlags: 1, tutArm: 1,
                       talkStep: 1, talkLine: 1, curDialog: 1,
-                      commitLog: 1, trail: 1, sv: 1,
+                      commitLog: 1, trail: 1, sv: 1, runStats: 1,
                       onCommit: 1, onDeath: 1, onWin: 1, onToast: 1, onTut: 1 };
   function snap(W) {
     const copy = { sv: SNAP_V };
@@ -895,6 +898,7 @@ window.WORLD = (() => {
       return;
     }
     pushCommit(W, "第 " + (W.li + 1) + " 关 · 已修 " + W.kills + " 只 · 剩 " + W.bugs.length + " 只");
+    W.runStats.manualCommits++;
     sfx("commit");
     toast(W, "commit 落好：" + W.commitLog[W.commitLog.length - 1].hash, "good");
     flag(W, "commit");
@@ -1017,6 +1021,7 @@ window.WORLD = (() => {
   }
   function failLeakGame(W) {
     const g = W.leakGame, lk = g ? W.leaks[g.li] : null;
+    W.runStats.leakFails++;
     if (lk && lk.ptr) lk.ptr.cool = PTR_GRACE;        // 给玩家 2 秒离开，别马上又被指针吸进去
     W.leakGame = null; W.flags.o2 = 0;
     const p = W.player;
@@ -1052,6 +1057,7 @@ window.WORLD = (() => {
   function die(W, why) {
     const p = W.player;
     if (p.dead || W.won) return;
+    W.runStats.deaths++;
     p.dead = true; p.cast = null;
     W.dead_why = why || "撞上甲虫";
     W.dead_text = DEATHS[U.rint(W.rng, DEATHS.length)];
@@ -1365,7 +1371,9 @@ window.WORLD = (() => {
     d.depHit = 1;
     const want = W.depOrder[W.depNext];
     if (mine === want) {
-      W.depNext++; sfx("uiOk");
+      W.depNext++;
+      W.runStats.depsSolved++;
+      sfx("uiOk");
       toast(W, "依赖 " + W.depNext + "/" + W.depOrder.length + " 通了", "good");
       if (W.depNext >= W.depOrder.length) { W.flags.depsDone = true; sfx("unlock"); toast(W, "依赖链全打通了 —— 前面那段路现在能走了", "good"); }
     } else {
@@ -1616,6 +1624,7 @@ window.WORLD = (() => {
       /* dy>-1：玩家跳坑腾空到洞口同高也算「经过下方」，否则低矮天花板的陷阱跳过去永远不触发 */
       if (dx > 0.85 || dy <= -1 || dy > c.range) continue;
       W.crawlers.splice(i, 1);
+      W.runStats.crawlerTriggers++;
       const pool = ["walk", "chase", "jumper"];
       const kind = pool[U.rint(W.rng, pool.length)];
       spawn(W, kind, c.x, c.y);
@@ -1654,7 +1663,7 @@ window.WORLD = (() => {
     const variant = good ? p2.good : p2.bad;
     const fresh = create(W.li, { phase: variant, phaseKind: good ? "good" : "bad" });
     /* 这些是「本局运行状态」，跨相位保留；其余字段一律换成新相位建出来的。 */
-    const KEEP = { li: 1, id: 1, name: 1, kills: 1, entropy: 1, reverted: 1, seenKinds: 1,
+    const KEEP = { li: 1, id: 1, name: 1, kills: 1, entropy: 1, reverted: 1, seenKinds: 1, runStats: 1,
                    commitLog: 1, tick: 1, seed: 1, rng: 1, idc: 1,
                    api: 1, onCommit: 1, onDeath: 1, onWin: 1, onToast: 1, onTut: 1, onPhase: 1 };
     const depsDone = W.flags.depsDone;

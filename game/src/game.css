@@ -236,6 +236,20 @@ button.gf-btn.gf-primary { background: #1c3a2b; border-color: #7cf3b0; color: #e
 button.gf-btn.gf-ghost { color: #6f8a7c; border-color: #26332c; }
 button.gf-btn:disabled { opacity: .4; cursor: not-allowed; }
 
+/* ---------------- 成就（过关弹窗，只属于这一局） ---------------- */
+.gf-achv { margin: 12px 0 6px; padding: 10px 12px 11px; border: 1px solid #22342b; background: #070d0a; text-align: left; }
+.gf-achv-head { margin-bottom: 8px; color: #ffd479; font-size: 12px; letter-spacing: .04em; }
+.gf-achv-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 18px; }
+.gf-achv-item { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.gf-achv-mark { flex: 0 0 auto; width: 1.1em; color: #ffd479; font-size: 12px; line-height: 1.5; }
+.gf-achv-name { color: #e9fff4; font-size: 12.5px; line-height: 1.4; }
+.gf-achv-desc { color: #7d9889; font-size: 11px; line-height: 1.45; }
+.gf-achv-got .gf-achv-name { color: #ccffe6; font-weight: 700; }
+.gf-achv-got .gf-achv-mark { text-shadow: 0 0 8px rgba(255,212,121,.55); }
+.gf-achv-miss { opacity: .38; }
+.gf-achv-miss .gf-achv-mark { color: #6f8a7c; }
+@media (max-width: 640px) { .gf-achv-list { grid-template-columns: 1fr; } }
+
 .gf-levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin-top: 10px; }
 .gf-level {
   text-align: left;
