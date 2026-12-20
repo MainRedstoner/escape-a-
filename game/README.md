@@ -118,6 +118,7 @@ python tools/validate_game.py       # 关卡静态校验：行宽、图例、虫
 ```
 
 URL 参数：`game/index.html?level=3` 直跳某关简报（未解锁会被拽回第 1 关），`?box=1` 启动即显示判定箱（调试），`?perf=1` 右上角显示帧率与 `RENDER.draw` 耗时。根目录入口同样认这些参数：`bugfix-game.html?level=3` 会原样转发；`bugfix-game.html?stay=1` 停在入口页不自动跳。
+测试第六关相位 2：`game/index.html?phase2=bad` 直接进入 100×80 的依赖迷宫，`?phase2=good` 进入直线快线；只写 `?phase2`（值按 `1` 处理）默认 `bad`。这个参数无视第六关有没有解锁、也不弹简报，每次从相位 2 的全新一局开始（仍会正常写自动存档 / 成就只在通关弹窗里算这一局）。不带这个参数时启动流程完全不变。
 
 控制台句柄：`BUGFIX.state` / `BUGFIX.world`（世界状态）/ `BUGFIX.ctl.*`（切状态），
 算法在 `WORLD.*`（如 `WORLD.brightness(BUGFIX.world, x, y)`），进度在 `GSAVE`。

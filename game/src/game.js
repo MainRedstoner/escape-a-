@@ -88,6 +88,16 @@ window.BUGFIX = (() => {
     if (document.getElementById("gf-m-title")) ctl.openTitle();
     else { state = "brief"; ctl.enterLevel(); }   // 宿主只给了 canvas：跳过弹窗壳，直接可玩
     if (params.level && /^[1-9]\d*$/.test(params.level)) openBrief(Math.min(LEVELS.length - 1, +params.level - 1));
+    /* ?phase2=bad|good：测试用的直达参数 —— 无视解锁和简报，从第六关相位 2 的全新一局开始；
+     * 只写 ?phase2（值变成 "1"）默认走 bad，也就是 100×80 的依赖迷宫。 */
+    if (params.phase2 != null) {
+      li = LEVELS.length - 1;
+      ctl.enterLevel();
+      if (W) {
+        W.flags.depsDone = /^(good|g)$/i.test(String(params.phase2));
+        WORLD.enterPhase2(W);
+      }
+    }
     lastT = 0;
     rafId = requestAnimationFrame(frame);
   }
