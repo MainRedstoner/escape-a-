@@ -135,6 +135,8 @@ window.BUGFIX = (() => {
   function handleLogical(name) {
     if (name === "box") { RENDER.debugBox(); return; }   // 调试：判定箱显隐，任何界面都能切
     if (state === "play") {
+      /* 泄漏内部排雷：移动由 world tick 读 hit 消费，这里只放行菜单，屏蔽修/测/log/commit */
+      if (W.leakGame) { if (name === "menu") return ctl.openMenu(); return; }
       /* 对话框模态：开着时整局禁操作，只认「空格 / 点击翻台词」。
          空格先把字打完 / 翻下一句；最后一句读完对话框关闭才恢复操作（移动在 world.js 归零）。 */
       if (UI.dialogOpen()) {

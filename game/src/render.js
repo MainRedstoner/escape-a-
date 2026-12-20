@@ -127,9 +127,12 @@ window.RENDER = (() => {
     drawHeisen(W);                 // 海森堡虫：黑暗里显形 / 被观测卡住时实画
     drawSnakes(W);                 // 双蛇相扣：奖励关的演出，穿黑暗可见
     drawPlayer(W, dt);             // 玩家在最上层（判定框 / 施法环也跟着在最上层）
+    drawLeakPtrs(W);               // 泄漏源旁躲避玩家的指针
+    drawOOM(W);                    // 站在泄漏里时头顶的 OOM 倒计时
     ctx.restore();
 
     drawScreenFx(W);
+    drawLeakGame(W);               // 8x8 指针排雷内部（屏幕空间覆盖层）
   }
 
   /* ---------------- 横版背景 ----------------
@@ -1655,6 +1658,72 @@ window.RENDER = (() => {
       }
       drawSnakeSparkles(g, s, t, alpha);
     }
+  }
+
+  /* ---------------- 内存泄漏：指针 / OOM / 8x8 排雷 ---------------- */
+  function drawLeakPtrs(W) {
+    for (const lk of W.leaks) {
+      if (!lk.on || !lk.ptr) continue;
+      const x = lk.ptr.x * TS, y = lk.ptr.y * TS;
+      ctx.save();
+      ctx.shadowColor = "#c77dff"; ctx.shadowBlur = 10;
+      ctx.fillStyle = "#e6c6ff";
+      // 鼠标指针形状
+      ctx.beginPath();
+      ctx.moveTo(x, y); ctx.lineTo(x + TS * 0.30, y + TS * 0.30); ctx.lineTo(x + TS * 0.13, y + TS * 0.30);
+      ctx.lineTo(x + TS * 0.20, y + TS * 0.44); ctx.lineTo(x + TS * 0.13, y + TS * 0.48);
+      ctx.lineTo(x + TS * 0.06, y + TS * 0.34); ctx.lineTo(x, y + TS * 0.40); ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  function drawOOM(W) {
+    const o2 = W.flags.o2 || 0;
+    if (o2 <= 0 || W.leakGame) return;
+    const p = W.player, left = Math.max(0, 3 - o2);
+    const x = p.x * TS, y = (p.y - 0.9) * TS;
+    ctx.save();
+    ctx.font = "bold " + Math.floor(TS * 0.4) + "px monospace";
+    ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    ctx.fillStyle = left < 1 ? "#ff5a5a" : "#ffb04a";
+    ctx.fillText("OOM " + left.toFixed(1), x, y);
+    ctx.restore();
+  }
+  function drawLeakGame(W) {
+    const g = W.leakGame;
+    if (!g) return;
+    const N = 8;
+    const cell = Math.floor(Math.min(view.w, view.h) / 11);
+    const grid = cell * N;
+    const ox = Math.floor((view.w - grid) / 2), oy = Math.floor((view.h - grid) / 2);
+    ctx.save();
+    ctx.fillStyle = "rgba(4,6,12,.72)"; ctx.fillRect(0, 0, view.w, view.h);
+    ctx.fillStyle = "rgba(16,20,34,.95)"; ctx.fillRect(ox - 16, oy - 44, grid + 32, grid + 76);
+    ctx.strokeStyle = "#c77dff"; ctx.lineWidth = 2; ctx.strokeRect(ox - 16, oy - 44, grid + 32, grid + 76);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = "#e6c6ff"; ctx.font = "bold " + Math.floor(cell * 0.42) + "px monospace";
+    ctx.fillText("内存泄漏 · 排雷  轮 " + Math.min(g.round + 1, 3) + "/3", view.w / 2, oy - 24);
+    // 格子 + 安全区
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const px = ox + x * cell, py = oy + y * cell;
+      const inSafe = g.safe && x >= g.safe.x && x < g.safe.x + g.safe.w && y >= g.safe.y && y < g.safe.y + g.safe.h;
+      if (inSafe) { ctx.fillStyle = "rgba(90,220,140,.30)"; ctx.fillRect(px, py, cell, cell); }
+      ctx.strokeStyle = inSafe ? "rgba(120,255,170,.8)" : "rgba(120,140,200,.25)";
+      ctx.lineWidth = 1; ctx.strokeRect(px + 0.5, py + 0.5, cell - 1, cell - 1);
+    }
+    // 指针
+    const px = ox + g.ptr.x * cell, py = oy + g.ptr.y * cell;
+    ctx.fillStyle = "#7fd4ff";
+    ctx.fillRect(px + cell * 0.2, py + cell * 0.2, cell * 0.6, cell * 0.6);
+    ctx.fillStyle = "#062033";
+    ctx.beginPath(); ctx.arc(px + cell * 0.5, py + cell * 0.5, cell * 0.14, 0, Math.PI * 2); ctx.fill();
+    // 阶段 + 倒计时
+    const remain = g.phase === "free" ? Math.max(0, 3 - g.t) : Math.max(0, 2 - g.t);
+    ctx.font = "bold " + Math.floor(cell * 0.4) + "px monospace";
+    ctx.fillStyle = g.phase === "free" ? "#9cc8ff" : "#8effb6";
+    ctx.fillText(g.phase === "free" ? "自由活动 " + remain.toFixed(1) + "s" : "停进绿色安全区！" + remain.toFixed(1) + "s",
+      view.w / 2, oy + grid + 18);
+    ctx.restore();
   }
 
   function reset() {

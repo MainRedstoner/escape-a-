@@ -66,6 +66,12 @@ window.WORLD = (() => {
   let LEVELS = null;
   function bindLevels(ref) { LEVELS = ref; }
 
+  /* ---------------- 内存泄漏 · 指针排雷（8x8 内部小游戏） ----------------
+   * 外圈：泄漏源长大、站进去 3 秒 OOM；源旁有个躲避玩家的指针，碰到它进入内部。
+   * 内部：8x8 矩阵操作指针，每轮「自由 3 秒 → 高亮安全区 → 2 秒内站进去」，
+   * 连续完成 LG.ROUNDS 轮解除泄漏；失败则退回外圈、重置 OOM 并在附近召一只虫。 */
+  const LG = { SIZE: 8, ROUNDS: 3, FREE: 3, SAFE: 2, SAFE_W: 2, SAFE_H: 2 };
+
   const keyOf = (L, x, y) => L + "," + x + "," + y;
 
   /* ================= 网格存取 ================= */
@@ -295,7 +301,7 @@ window.WORLD = (() => {
                 vx: 0, vy: 0, dir: 1, lastDx: 1, lastDy: 0,
                 grounded: false, coyote: 0, jumpBuf: 0, dropT: 0, landT: 0,
                 cast: null, dead: false, inv: 0, stun: 0, logCd: 0 },
-      bugs: [], crawlers: [], movers: [], bands: [], leaks: [], ghosts: [], trail: [], snakes: null,
+      bugs: [], crawlers: [], movers: [], bands: [], leaks: [], ghosts: [], trail: [], snakes: null, leakGame: null,
       tools: { test: (lv.tools && lv.tools.test) || 0 },
       commitLog: [], entropy: 0, reverted: 0, kills: 0, seenKinds: {},
       tick: 0, seed: opts.seed || (1234 + li * 77), rng: U.rngNew(opts.seed || (1234 + li * 77)),
@@ -372,7 +378,8 @@ window.WORLD = (() => {
                       dir: m.dir === "n" || m.dir === "w" ? -1 : 1 });
     }
     for (const c of (lv.ci || [])) W.bands.push(mkBand(c));
-    for (const l of (lv.leak || [])) W.leaks.push({ x: l.at[0], y: l.at[1], r: l.r0 || 0.5, rate: l.rate || 8, grow: l.grow || 1, cap: l.cap || null, ticks: 0, on: true });
+    for (const l of (lv.leak || [])) W.leaks.push({ x: l.at[0], y: l.at[1], r: l.r0 || 0.5, rate: l.rate || 8, grow: l.grow || 1, cap: l.cap || null, ticks: 0, on: true,
+      ptr: { x: l.at[0] + 0.5 + (l.r0 || 0.5) + 1.2, y: l.at[1] + 0.5, a: 0 } });
     for (const g of (lv.ghosts || [])) W.ghosts.push({ i: 0, x: g.at[0], y: g.at[1], lag: Math.round((g.lag || 5) * STEP_HZ), speed: g.speed || 1, on: !!lv.ghostTrail });
     if (lv.ghostTrail) W.flags.trailOn = true;
 
@@ -839,6 +846,8 @@ window.WORLD = (() => {
     W.dialogDone = W.dialogDone || {};
     W.phase = W.phase || 0;
     W.snakes = W.snakes || null;
+    W.leakGame = W.leakGame || null;
+    for (const lk of (W.leaks || [])) if (!lk.ptr) lk.ptr = { x: lk.x + 0.5 + lk.r + 1.2, y: lk.y + 0.5, a: 0 };
     W.mutatePts = W.mutatePts || [];
     W.curDialog = -1; W.talkLine = 0; W.tutArm = 0;
     syncCell(W.player);
@@ -926,6 +935,77 @@ window.WORLD = (() => {
         break;
       }
     }
+  }
+
+  /* ================= 内存泄漏 · 指针排雷 ================= */
+  /** 泄漏源旁的指针：绕源游走，玩家靠近就逃（比玩家慢，追得上）。碰到返回 true。 */
+  function updateLeakPtr(W, lk) {
+    const p = W.player, pt = lk.ptr;
+    if (!pt) return false;
+    pt.a += 0.7 * DT;
+    const orb = lk.r + 1.2;
+    let tx = lk.x + 0.5 + Math.cos(pt.a) * orb;
+    let ty = lk.y + 0.5 + Math.sin(pt.a) * orb;
+    const d = U.dist(p.x, p.y, pt.x, pt.y);
+    if (d < 3 && d > 0.001) { tx = pt.x + (pt.x - p.x) / d * 2.5; ty = pt.y + (pt.y - p.y) / d * 2.5; }
+    tx = U.clamp(tx, 0.5, W.w - 0.5); ty = U.clamp(ty, 0.5, W.h - 0.5);
+    const k = Math.min(1, DT * 3);
+    pt.x += (tx - pt.x) * k; pt.y += (ty - pt.y) * k;
+    return U.dist(p.x, p.y, pt.x, pt.y) < 0.9;
+  }
+  function enterLeakGame(W, li) {
+    W.leakGame = { li, round: 0, phase: "free", t: 0, ptr: { x: 3, y: 3 }, safe: null };
+    W.flags.o2 = 0;
+    sfx("glitch");
+    toast(W, "碰到指针 —— 进入泄漏内部！把指针停进高亮安全区，连续 " + LG.ROUNDS + " 轮解除泄漏", "tut");
+    note(W, "进入内存泄漏内部");
+  }
+  function pickSafe(W) {
+    return { x: U.rint(W.rng, LG.SIZE - LG.SAFE_W + 1), y: U.rint(W.rng, LG.SIZE - LG.SAFE_H + 1), w: LG.SAFE_W, h: LG.SAFE_H };
+  }
+  function tickLeakGame(W) {
+    const g = W.leakGame, I = U.Input;
+    let dx = 0, dy = 0;
+    if (I.hit("left")) dx = -1; else if (I.hit("right")) dx = 1;
+    if (I.hit("up")) dy = -1; else if (I.hit("down")) dy = 1;
+    if (dx || dy) {
+      g.ptr.x = U.clamp(g.ptr.x + dx, 0, LG.SIZE - 1);
+      g.ptr.y = U.clamp(g.ptr.y + dy, 0, LG.SIZE - 1);
+      sfx("ui");
+    }
+    g.t += DT;
+    if (g.phase === "free") {
+      if (g.t >= LG.FREE) { g.phase = "safe"; g.t = 0; g.safe = pickSafe(W); sfx("alarm"); }
+    } else if (g.phase === "safe" && g.t >= LG.SAFE) {
+      const s = g.safe;
+      const ok = g.ptr.x >= s.x && g.ptr.x < s.x + s.w && g.ptr.y >= s.y && g.ptr.y < s.y + s.h;
+      if (ok) {
+        g.round++;
+        if (g.round >= LG.ROUNDS) { resolveLeak(W); return; }
+        g.phase = "free"; g.t = 0; g.safe = null;
+        sfx("uiOk"); toast(W, "第 " + g.round + "/" + LG.ROUNDS + " 轮完成，继续", "good");
+      } else { failLeakGame(W); return; }
+    }
+  }
+  function failLeakGame(W) {
+    W.leakGame = null; W.flags.o2 = 0;
+    const p = W.player;
+    p.inv = Math.max(p.inv, 1.2);                      // 出来别被贴脸秒
+    const spot = randomTileNear(W, p.cx, p.cy, 6, 2.5) || randomDarkTile(W);
+    const kinds = ["walk", "chase", "jumper", "timer", "heisen"];
+    const kind = kinds[U.rint(W.rng, kinds.length)];
+    if (spot) spawn(W, kind, spot.x, spot.y);
+    sfx("fail");
+    toast(W, "没停进安全区 —— 被甩出泄漏，OOM 重置，附近爬出一只「" + BUGS.get(kind).label + "」", "bad");
+    note(W, "排雷失败，召出 " + kind);
+  }
+  function resolveLeak(W) {
+    const g = W.leakGame, lk = W.leaks[g.li];
+    W.leakGame = null; W.flags.o2 = 0;
+    if (lk) { lk.on = false; setTile(W, lk.x, lk.y, "."); }
+    sfx("unlock");
+    toast(W, "连续 " + LG.ROUNDS + " 轮达标 —— 内存泄漏已解除！", "good");
+    note(W, "解除内存泄漏");
   }
 
   /* ================= 死亡 ================= */
@@ -1266,6 +1346,8 @@ window.WORLD = (() => {
   function tick(W) {
     if (W.won) return;
     if (W.player.dead) return;
+    /* 在泄漏内部排雷时外圈整体冻结，只推进小游戏 */
+    if (W.leakGame) { tickLeakGame(W); return; }
     const p = W.player;
     syncCell(p);
     const ocx = p.cx, ocy = p.cy, wasGrounded = p.grounded;
@@ -1400,17 +1482,22 @@ window.WORLD = (() => {
         for (const b of W.bugs.slice()) if (Math.abs((bd.axis === "x" ? b.x : b.y) - bd.pos) < bd.thick) sweepBug(W, b);
     }
 
-    /* 内存泄漏 */
-    for (const lk of W.leaks) {
+    /* 内存泄漏：长大 + 躲避指针 + 触碰进入；OOM 计时全局只算一份
+       （站在任一圈里就累加，离开所有圈才回落 —— 以前按圈回落会被另一圈抽干） */
+    let inLeak = false;
+    for (let li2 = 0; li2 < W.leaks.length; li2++) {
+      const lk = W.leaks[li2];
       if (!lk.on) continue;
       if (++lk.ticks % Math.round(lk.rate * STEP_HZ) === 0 && (lk.cap == null || lk.r < lk.cap)) lk.r += lk.grow;
-      if (U.dist(p.x, p.y, lk.x + 0.5, lk.y + 0.5) <= lk.r + PW / 2) {
-        const was = W.flags.o2 || 0;
-        W.flags.o2 = was + DT;
-        if (Math.floor(was) !== Math.floor(W.flags.o2)) sfx("tick");
-        if (W.flags.o2 > 3) { die(W, "在泄漏区里待太久，OOM"); return; }
-      } else if (W.flags.o2) W.flags.o2 = Math.max(0, W.flags.o2 - 2 * DT);
+      if (U.dist(p.x, p.y, lk.x + 0.5, lk.y + 0.5) <= lk.r + PW / 2) inLeak = true;
+      if (updateLeakPtr(W, lk)) { enterLeakGame(W, li2); return; }
     }
+    if (inLeak) {
+      const was = W.flags.o2 || 0;
+      W.flags.o2 = was + DT;
+      if (Math.floor(was) !== Math.floor(W.flags.o2)) sfx("tick");
+      if (W.flags.o2 > 3) { die(W, "在泄漏区里待太久，OOM"); return; }
+    } else if (W.flags.o2) W.flags.o2 = Math.max(0, W.flags.o2 - 2 * DT);
 
     /* 历史幽灵：循环重放玩家 lag 秒前走过的路 */
     if (W.flags.trailOn) {
