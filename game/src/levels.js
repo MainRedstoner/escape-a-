@@ -454,7 +454,7 @@ window.GAME_LEVELS = [
     ci: [{ at: [36, 10], dir: "w", speed: 0.5 }],
     movers: [{ at: [17, 10], axis: "x", span: 3, rate: 7 }],
     events: [
-      { when: "tick", at: 10, act: "msg", tone: "tut", text: "紫色那团是内存泄漏，站进去 5 秒就 OOM。源旁有个躲你的指针 —— 碰到它进入内部排雷，连续 3 轮停进越来越小、限时越来越短的安全区就能解除泄漏" },
+      { when: "tick", at: 10, act: "msg", tone: "tut", text: "紫色那团是内存泄漏，站进去 5 秒就 OOM。源旁有个躲你的指针 —— 碰到它进入内部排雷，连续 8 轮停进越来越小、限时越来越短的安全区就能解除泄漏" },
       { when: "tick", at: 22, act: "msg", tone: "warn", text: "这关的 CI 红光只扫你、不杀虫 —— 甲虫全都免疫了，别指望借刀杀虫" },
       { when: "tick", at: 60, act: "scramble", kind: "cw", turns: 9, msg: "键盘被 AI 改了（方向顺时针转）" },
       { when: "tick", at: 78, act: "unscramble" },
