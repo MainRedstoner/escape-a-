@@ -165,9 +165,9 @@ URL 参数：`game/index.html?level=3` 直跳某关简报（未解锁会被拽�
    轮与轮之间不再有自由活动，过关立刻刷新下一处安全区；
    失败则甩回外圈、重置 OOM，并让该泄漏的指针先忽略玩家碰撞 2 秒（`leak.ptr.cool`，够时间离开再回来），
    同时在附近（安全距离 + 短暂无敌）召一只随机虫。内部状态在 `W.leakGame`，进快照可回档。
-   **PR 门加锁**：`checkPr` 除了要 `bugs.length === 0`，还要求所有 `leaks[].on === false`（`leaksLeft` 为 0）；
-   还有未解决的内存泄漏时不开门。`resolveLeak` 解掉之后会重新 `checkPr`；旧快照里若 `prReady` 为真但仍有活跃泄漏，
-   `restore` 时会把它收回。
+   **PR 门加锁**：`checkPr` 要求「没有会动的甲虫」（`blockingBugs` 只数 `kind !== "egg"` 的虫 —— **虫卵不拦 PR**，
+   留作漏网之鱼等成就），且所有 `leaks[].on === false`（`leaksLeft` 为 0）；还有未解决的内存泄漏时不开门。
+   `resolveLeak` 解掉之后会重新 `checkPr`；旧快照里若 `prReady` 为真但仍有活跃泄漏，`restore` 时会把它收回。
 
 ## 七、成就（每关独立，仅这一局有效）
 

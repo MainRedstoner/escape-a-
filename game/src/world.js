@@ -607,15 +607,22 @@ window.WORLD = (() => {
     for (const lk of (W.leaks || [])) if (lk.on) n++;
     return n;
   }
+  /** PR 门只拦「活甲虫」：虫卵不算（留给漏网之鱼成就）。 */
+  function blockingBugs(W) {
+    let n = 0;
+    for (const b of W.bugs) if (b.kind !== "egg") n++;
+    return n;
+  }
   function checkPr(W, quiet) {
-    if (W.prReady || W.bugs.length > 0) return;
+    if (W.prReady || blockingBugs(W) > 0) return;
     const leaking = leaksLeft(W);
     if (leaking > 0) {
-      if (!quiet) toast(W, "甲虫清零了，但还有 " + leaking + " 处内存泄漏没解决 —— PR 门还没开", "warn");
+      if (!quiet) toast(W, "挡路的甲虫清完了，但还有 " + leaking + " 处内存泄漏没解决 —— PR 门还没开", "warn");
       return;
     }
     W.prReady = true; sfx("unlock");
-    if (!quiet) toast(W, "甲虫清零、内存泄漏全部解除 —— PR 解锁，去踩亮着的 PR 门", "good");
+    if (!quiet) toast(W, (W.bugs.length ? "只剩虫卵了 —— " : "甲虫清零、内存泄漏全部解除 —— ") +
+      "PR 解锁，去踩亮着的 PR 门", "good");
     for (const pr of W.prs) note(W, "PR 门亮在 " + pr.x + "," + pr.y);
   }
 
@@ -1321,7 +1328,7 @@ window.WORLD = (() => {
     if (ch === "d") checkDep(W);
     if (ch === "!" ) { die(W, "404：那个 PR 门是画上去的"); return; }
     if (ch === "P") {
-      /* 通关只看 PR 门是否激活（虫清零、且没有未解决的内存泄漏），教学没走完也不拦 */
+      /* 通关只看 PR 门是否激活（活甲虫清零、且没有未解决的内存泄漏；虫卵不拦），教学没走完也不拦 */
       if (W.prReady) {
         /* 第 4 关：PR 不是终点，是传送门 —— 依赖踩对进双蛇相扣奖励关，踩错进黑暗迷宫 */
         if (!W.phase && LEVELS[W.li].phase2) { enterPhase2(W); return; }
@@ -1329,8 +1336,9 @@ window.WORLD = (() => {
       }
       if (W.pDeadly) { die(W, "PR 没解锁就提交 —— CI 当场把你挂了"); return; }
       const leaking = leaksLeft(W);
-      if (W.bugs.length === 0 && leaking > 0) toast(W, "PR 门还没解锁：还有 " + leaking + " 处内存泄漏没解决", "warn");
-      else toast(W, "PR 门还没解锁：还剩 " + W.bugs.length + " 只甲虫" + (leaking ? "、" + leaking + " 处内存泄漏" : ""), "warn");
+      const active = blockingBugs(W);
+      if (active === 0 && leaking > 0) toast(W, "PR 门还没解锁：还有 " + leaking + " 处内存泄漏没解决", "warn");
+      else toast(W, "PR 门还没解锁：还剩 " + active + " 只甲虫" + (leaking ? "、" + leaking + " 处内存泄漏" : ""), "warn");
     }
     if (ch === "j") {
       const down = W.gravity > 0 ? 1 : -1;
