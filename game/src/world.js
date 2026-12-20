@@ -996,12 +996,6 @@ window.WORLD = (() => {
         if (n) { sfx("spawn"); toast(W, a.text || "有东西爬出来了（+" + n + "）", "bad"); checkPr(W); }
         break;
       }
-      case "blackout": {
-        for (let i = 0; i < W.lit.length; i++) if (W.seen[i]) W.lit[i] = -99999;
-        W.flashes.length = 0;
-        if (a.r != null) W.cfg.r = Math.min(W.cfg.r, a.r);
-        sfx("blackout"); toast(W, a.text || "GC 回收了你的缓存 —— 黑暗把记忆全吞了", "bad"); break;
-      }
       case "scramble":
         U.Input.scramble(a.kind || "swap"); W.flags.scrambled = (a.turns || 8) * STEP_HZ;
         sfx("glitch"); toast(W, a.text || "键盘被 AI 改了 —— 方向键和 WASD 一起转了，看清了再走", "bad"); break;

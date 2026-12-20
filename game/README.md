@@ -134,7 +134,7 @@ URL 参数：`game/index.html?level=3` 直跳某关简报（未解锁会被拽�
    横版里的虫可以写 `range: 2` 围着出生点巡逻（不带就是全图走）；爬墙虫只在 `mode:"side"` 生成。
    **繁殖虫只放俯视（`mode:"top"`）**：横版重力下卵乱孵会堵路，`validate_game.py` 会抓横版 breeder。
 3. 阴间脚本写在 `events[]` 里（`when: tick|onEnter|onKillKind|onRevert|onCommit|onBug|onPr`）。
-   动作白名单：`msg / spawn / blackout / scramble / unscramble / fakePr / snakes`（改 `world.js` 的 `act1()`
+   动作白名单：`msg / spawn / scramble / unscramble / fakePr / snakes`（改 `world.js` 的 `act1()`
    要同步 `tools/validate_game.py` 的 `ACTS`）。`when:"tick"` 的 `at` 是**秒数**；动作自带的坐标一律塞进
    `acts:[{act:…, at:[x,y]}]`，同一行写两个 `at:` 会被后者覆盖 —— 校验器会抓这个。
    `snakes` 是第 4 关奖励关的「双蛇相扣」：一蓝一金两条蛇从左下 / 右上扫进场，沿进场大弧把陈列室甲虫逐只卷走

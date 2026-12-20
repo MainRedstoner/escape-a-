@@ -139,7 +139,7 @@ window.GAME_LEVELS = [
    * 删中间的事件会让旧快照的触发记录错位）—— 旧 commit / 教学进度作废。
    * ============================================================ */
   {
-    id: "l2", rev: 3, name: "第 2 关 · context 丢了", mode: "top", w: 28, h: 16,
+    id: "l2", rev: 4, name: "第 2 关 · context 丢了", mode: "top", w: 28, h: 16,
     brief: "灯被拔了。你只能看清身边一圈，看过的地方也只亮 60 秒。\n记住：commit 点会穿过黑暗发光，那是你的灯塔。",
     fog: { r: 3.3, mem: 20 },
     tools: { test: 2 },
@@ -172,7 +172,6 @@ window.GAME_LEVELS = [
     movers: [{ at: [12, 4], axis: "y", span: 3, rate: 10 }],
     events: [
       { when: "onEnter", onEnter: [13, 13, 1], act: "msg", tone: "tut", text: "黑暗里没有「地形记忆」这回事：先丢 log 探路，再走" },
-      { when: "tick", at: 40, act: "blackout", r: 2.4, msg: "GC 来了：你的记忆被清空，光圈还被缩了一格" },
       { when: "onKillKind", onKillKind: "breeder", act: "msg", tone: "warn", text: "繁殖虫死了，但已经产下的卵还会孵" },
       { when: "onCommit", onCommit: 1, acts: [{ act: "spawn", kind: "walk" }],
         msg: "你刚落 commit，黑暗里就爬出来一只 —— 落点从来不是安全区", tone: "bad" }
@@ -254,7 +253,7 @@ window.GAME_LEVELS = [
    * rev=5 good 的双蛇改成自绘的方形相扣轮廓（不是 ∞、也不读官方路径）—— 旧 commit / 教学进度作废。
    * ============================================================ */
   {
-    id: "l4", rev: 5, name: "第 4 关 · 黑暗分支", mode: "top", w: 30, h: 16,
+    id: "l4", rev: 6, name: "第 4 关 · 黑暗分支", mode: "top", w: 30, h: 16,
     brief: "这一关有只能在黑暗里看见的虫，和一条必须按顺序踩的依赖地砖。\n踩错顺序会长虫 —— 想清楚再下脚。清完虫踩亮 PR 后会被传送到第二张图：\n依赖踩通了是双蛇相扣的奖励关，没踩通就是一座黑暗迷宫。",
     fog: { r: 3.6, mem: 20 },
     tools: { test: 2 },
@@ -290,7 +289,6 @@ window.GAME_LEVELS = [
     events: [
       { when: "tick", at: 45, acts: [{ act: "fakePr", at: [11, 13] }],
         msg: "前面多了一个 PR 门 —— 这条路太顺了，顺得不正常", tone: "warn" },
-      { when: "onEnter", onEnter: [26, 9, 0], act: "blackout", r: 2.8, msg: "你踩进了它的窝：GC 把整个区域的记忆吞了" },
       { when: "onCommit", onCommit: 2, acts: [{ act: "spawn", kind: "heisen" }],
         msg: "每存一次档，黑暗里就多一只看不见的虫", tone: "bad" }
     ],
@@ -396,7 +394,6 @@ window.GAME_LEVELS = [
           { at: [6, 1], dir: "w" }, { at: [7, 1], dir: "w" }, { at: [8, 1], dir: "w" }
         ],
         events: [
-          { when: "tick", at: 35, act: "blackout", r: 2.4, msg: "GC 来了：迷宫的记忆被吞了，光圈还缩了一格" },
           { when: "onCommit", onCommit: 2, acts: [{ act: "spawn", kind: "chase" }], msg: "你一存档，黑暗里就爬出来一只", tone: "bad" },
           { when: "tick", at: 55, acts: [{ act: "fakePr", at: [21, 11] }], msg: "迷宫深处亮起一个 PR 门 —— 真的假的？", tone: "warn" },
           { when: "tick", at: 90, act: "scramble", kind: "cw", turns: 8, msg: "键盘被 AI 改了（方向顺时针转）" },
@@ -479,7 +476,7 @@ window.GAME_LEVELS = [
    * 旧快照的触发记录错位 —— 旧 commit / 教学进度作废。
    * ============================================================ */
   {
-    id: "l6", rev: 3, name: "第 6 关 · code review", mode: "top", w: 30, h: 17,
+    id: "l6", rev: 4, name: "第 6 关 · code review", mode: "top", w: 30, h: 17,
     brief: "最后一关是纯黑的：看过的地方 45 秒就忘，残影也关掉了。\n山的最深处坐着祖传本体，它有三管血，每管都要先盖测试。",
     fog: { r: 2.5, mem: 20 },
     tools: { test: 3 },
@@ -517,7 +514,6 @@ window.GAME_LEVELS = [
     ci: [{ at: [1, 5], dir: "e", speed: 0.4 }],
     events: [
       { when: "tick", at: 5, act: "msg", tone: "tut", text: "这一关没有残影：忘了就是忘了。commit 点是唯一穿得过黑暗的东西。" },
-      { when: "tick", at: 40, act: "blackout", r: 2.5, msg: "GC 又来了一趟" },
       { when: "tick", at: 70, acts: [{ act: "fakePr", at: [24, 5] }], msg: "多出来一个 PR 门", tone: "warn" },
       { when: "tick", at: 95, acts: [{ act: "fakePr", at: [2, 15] }], msg: "又多出来一个。这一关的门一半是画的", tone: "warn" },
       { when: "onKillKind", onKillKind: "boss", act: "msg", tone: "warn", text: "祖传本体倒了。它掉血时长的虫还在 —— 清完才算" },
