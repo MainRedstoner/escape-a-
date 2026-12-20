@@ -24,8 +24,8 @@
 
 ## 网址
 
-- 本地：http://127.0.0.1:8765/game/index.html
-- 启动页：http://127.0.0.1:8765/bugfix-game.html
+- GitHub Pages：<https://mainredstoner.github.io/escape-a-/game/index.html>
+- 启动页：<https://mainredstoner.github.io/escape-a-/bugfix-game.html>
 - 也可直接打开 `game/index.html`；根目录 `bugfix-game.html` 会转发参数。
 
 参数：
