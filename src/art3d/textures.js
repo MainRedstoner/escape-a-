@@ -280,13 +280,70 @@ const A3DTex = (() => {
       return get("dirt", 256, 256, (x, w, h) => {
         const r = rnd(61);
         x.fillStyle = "#2e2a24"; x.fillRect(0, 0, w, h);
+        /* 土粒要跨边界补画：不补的话每个瓦片边缘都切开一颗，2m 一平铺，
+           整片草地远看就是一层接缝网格（夜晚尤其明显，像铺了地砖）。 */
         for (let i = 0; i < 900; i++) {
           const t = r();
-          x.fillStyle = "rgba(" + (50 + t * 50) + "," + (45 + t * 40) + "," + (36 + t * 30) + "," + (0.15 + r() * 0.5) + ")";
+          x.fillStyle = "rgba(" + (50 + t * 50) + "," + (45 + t * 40) + "," + (36 + t * 30) + "," + (0.12 + r() * 0.42) + ")";
           const s = 0.8 + r() * 2.6;
-          x.beginPath(); x.arc(r() * w, r() * h, s, 0, 7); x.fill();
+          const bx = r() * w, by = r() * h;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const cx0 = bx + dx * w, cy0 = by + dy * h;
+              if (cx0 < -s || cx0 > w + s || cy0 < -s || cy0 > h + s) continue;
+              x.beginPath(); x.arc(cx0, cy0, s, 0, 7); x.fill();
+            }
+          }
         }
-        grain(x, w, w, { freq: 3, oct: 4, strength: 0.3, seed: 44 });
+        /* 颗粒噪声必须从高频起步：value noise 的 smoothstep 插值天然是「平顶格子」，
+           freq 3 就是每格 0.7m 的一块块方斑，铺到地面上远看就是棋盘。
+           大块的明暗交给地形顶点色，贴图只留细颗粒。 */
+        grain(x, w, w, { freq: 16, oct: 3, strength: 0.18, seed: 44 });
+      });
+    },
+
+    /** 草坪：能平铺的绿底 + 深浅斑 + 细草丝。
+     *  以前草坪借的是 dirt 贴图刷绿色，土底（#2e2a24）太黑，太阳底下也像阴影。 */
+    turf() {
+      return get("turf", 256, 256, (x, w, h) => {
+        const r = rnd(173);
+        // 草坪是教堂前院的主角之一，底色比老版亮一档、绿得更正；
+        // 深浅斑负责把它打散，草叶铺上去之后不会像一块平面绿纸。
+        x.fillStyle = "#4a7a34"; x.fillRect(0, 0, w, h);
+        // 大块的深浅斑：跨边界按 3×3 复制，平铺后不会切出一格一格的边
+        for (let i = 0; i < 90; i++) {
+          const px = r() * w, py = r() * h, rr = 6 + r() * 26;
+          const t = 0.68 + r() * 0.62;
+          const cr = Math.round(62 * t), cg = Math.round(112 * t), cb = Math.round(48 * t);
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const cx = px + dx * w, cy = py + dy * h;
+              if (cx < -rr || cx > w + rr || cy < -rr || cy > h + rr) continue;
+              const g = x.createRadialGradient(cx, cy, 0, cx, cy, rr);
+              g.addColorStop(0, "rgba(" + cr + "," + cg + "," + cb + ",.45)");
+              g.addColorStop(1, "rgba(" + cr + "," + cg + "," + cb + ",0)");
+              x.fillStyle = g;
+              x.beginPath(); x.arc(cx, cy, rr, 0, 7); x.fill();
+            }
+          }
+        }
+        // 细草丝
+        for (let i = 0; i < 300; i++) {
+          const px = r() * w, py = r() * h;
+          const len = 2 + r() * 6, ang = -Math.PI / 2 + (r() - 0.5) * 1.0;
+          x.strokeStyle = "rgba(" + Math.round(60 + r() * 70) + "," +
+            Math.round(120 + r() * 70) + "," + Math.round(45 + r() * 40) + ",.45)";
+          x.lineWidth = 0.8 + r() * 0.9;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const cx = px + dx * w, cy = py + dy * h;
+              if (cx < -8 || cx > w + 8 || cy < -8 || cy > h + 8) continue;
+              x.beginPath(); x.moveTo(cx, cy);
+              x.lineTo(cx + Math.cos(ang) * len, cy + Math.sin(ang) * len); x.stroke();
+            }
+          }
+        }
+        grain(x, w, h, { freq: 18, oct: 3, strength: 0.16, seed: 91 });
       });
     },
 
@@ -581,6 +638,71 @@ const A3DTex = (() => {
         x.fill();
         x.strokeStyle = "rgba(120,60,10,.25)"; x.lineWidth = 1.5;
         x.beginPath(); x.moveTo(w / 2, h * 0.1); x.lineTo(w / 2, h * 0.9); x.stroke();
+      });
+    },
+    /** 一片草叶：根部宽、顶端收成尖，带一点偏黄的日照渐变。
+     *  leafBlade 的 uv 是「v=0 叶根 / v=1 叶尖」，所以尖要画在贴图顶部。
+     *  近景草是画面下缘的主角，颜色比老版更饱和、叶尖更亮，
+     *  左缘留一道高光——逆光时叶缘发亮，才不会糊成一片深绿。 */
+    blade() {
+      return get("blade", 64, 128, (x, w, h) => {
+        x.clearRect(0, 0, w, h);
+        const g = x.createLinearGradient(0, h, 0, 0);
+        /* 叶身明度只差 1.35 倍（以前 2.3 倍）：草是一整片，不是一根根深浅不一的条 */
+        g.addColorStop(0, "#5d8c42"); g.addColorStop(0.34, "#628f46");
+        g.addColorStop(0.68, "#6a9850"); g.addColorStop(0.92, "#719d56");
+        g.addColorStop(1, "#78a35c");
+        x.fillStyle = g;
+        x.beginPath();
+        x.moveTo(w * 0.5, h);
+        // 叶身比老版更宽（根部几乎占满），到尖端猛地收成针
+        x.bezierCurveTo(w * 0.03, h * 0.70, w * 0.10, h * 0.24, w * 0.5, 0);
+        x.bezierCurveTo(w * 0.90, h * 0.24, w * 0.97, h * 0.70, w * 0.5, h);
+        x.fill();
+        // 左缘高光：一条顺着叶形的亮边，逆光时像透了光
+        x.strokeStyle = "rgba(214,240,170,.22)"; x.lineWidth = 1.8;
+        x.beginPath();
+        x.moveTo(w * 0.5, h * 0.99);
+        x.bezierCurveTo(w * 0.07, h * 0.70, w * 0.13, h * 0.25, w * 0.5, h * 0.012);
+        x.stroke();
+        // 中脉：一根略亮的细线，近看不是一块纯色
+        x.strokeStyle = "rgba(215,248,175,.26)"; x.lineWidth = 1.5;
+        x.beginPath(); x.moveTo(w * 0.5, h * 0.98); x.lineTo(w * 0.5, h * 0.05); x.stroke();
+        // 叶尖压一点黄，阳光下更透
+        const t = x.createLinearGradient(0, 0, 0, h * 0.3);
+        t.addColorStop(0, "rgba(240,250,186,.24)");
+        t.addColorStop(1, "rgba(228,238,150,0)");
+        x.fillStyle = t;
+        x.beginPath();
+        x.moveTo(w * 0.5, h * 0.04);
+        x.bezierCurveTo(w * 0.38, h * 0.14, w * 0.38, h * 0.24, w * 0.45, h * 0.3);
+        x.lineTo(w * 0.55, h * 0.3);
+        x.bezierCurveTo(w * 0.62, h * 0.24, w * 0.62, h * 0.14, w * 0.5, h * 0.04);
+        x.fill();
+      });
+    },
+    /** 小钟形花：五片圆花瓣摊开、中间一点花心。整张贴图是白的，
+     *  靠顶点色染成紫 / 粉 / 白，所以在草里撒一片也不会全是同一个色。 */
+    bell() {
+      return get("bell", 64, 64, (x, w, h) => {
+        x.clearRect(0, 0, w, h);
+        const cx = w * 0.5, cy = h * 0.5;
+        for (let i = 0; i < 5; i++) {
+          const a = -Math.PI / 2 + i * (Math.PI * 2 / 5);
+          const r1 = w * 0.34;
+          const px = cx + Math.cos(a) * r1 * 1.02;
+          const py = cy + Math.sin(a) * r1 * 1.02;
+          const g = x.createRadialGradient(cx, cy, w * 0.06, cx, cy, r1 * 1.5);
+          g.addColorStop(0, "rgba(255,255,255,.55)");
+          g.addColorStop(0.5, "rgba(255,255,255,.98)");
+          g.addColorStop(1, "rgba(196,186,236,.9)");
+          x.fillStyle = g;
+          x.beginPath();
+          x.ellipse(px, py, r1 * 0.68, r1 * 0.56, a, 0, Math.PI * 2);
+          x.fill();
+        }
+        x.fillStyle = "rgba(255,252,225,.98)";
+        x.beginPath(); x.arc(cx, cy, w * 0.075, 0, Math.PI * 2); x.fill();
       });
     },
     glass() {

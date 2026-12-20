@@ -158,6 +158,23 @@ const AUDIO = (() => {
       case "pat":      // 摸摸
         tone(660, t0, 0.07, "sine", 0.07); tone(990, t0 + 0.06, 0.12, "sine", 0.06);
         break;
+      /* ---- 片头用：键盘、鼠标、快门、关机（src/opening.js 直接调，不进剧本白名单） ---- */
+      case "key":      // 键帽落到底：一小段噪声 + 一点低频的"嗒"
+        noise(t0, 0.026, 0.030);
+        tone(150 + Math.random() * 70, t0, 0.028, "square", 0.016);
+        break;
+      case "click":    // 鼠标左键
+        tone(1180, t0, 0.018, "square", 0.05);
+        noise(t0, 0.012, 0.02);
+        break;
+      case "shutter":  // 截图 / 白闪
+        noise(t0, 0.08, 0.14);
+        tone(2600, t0 + 0.015, 0.045, "square", 0.045);
+        break;
+      case "powerdown": // 屏幕熄灭：一路往下掉
+        for (let i = 0; i < 5; i++) tone(520 - i * 100, t0 + i * 0.13, 0.30, "sawtooth", 0.055);
+        noise(t0 + 0.15, 0.65, 0.045);
+        break;
       case "heart": tone(494, t0, 0.1, "sine", 0.09); tone(622, t0 + 0.1, 0.1, "sine", 0.09); tone(740, t0 + 0.2, 0.24, "sine", 0.09); break;
     }
   }
@@ -284,22 +301,35 @@ const AUDIO = (() => {
         ambNoise(0.012, 500, 0.9);
         ambBirdTick();
         break;
-      case "claude_door":
+      case "world_church":
       case "claude_door_403":
         ambNoise(0.010, 900, 0.6);
-        if (ambWant === "claude_door") ambBirdTick();
+        if (ambWant === "world_church") ambBirdTick();
         break;
       case "claude_lib":
         ambNoise(0.008, 600, 0.7);
         ambFireTick();
         break;
       case "hf_camp":
+      case "world_hf":
         ambNoise(0.020, 380, 0.6);
         ambFireTick();
         break;
       case "github_street":
+      case "world_github":
         ambNoise(0.016, 700, 0.6);
         ambCrowdTick();
+        break;
+      case "shit_mountain":
+      case "world_shit":
+        // 街尾/山脚：低沉的垃圾场嗡鸣 + 火桶噼啪
+        ambNoise(0.018, 600, 0.5);
+        ambFireTick();
+        break;
+      case "world_title":
+        // 山顶夜风与远处的浪；偶尔一声海鸟
+        ambNoise(0.018, 300, 0.6);
+        ambBirdTick();
         break;
       case "nvidia": {
         // 机柜嗡鸣：低频锯齿 + 风扇噪声
@@ -316,10 +346,21 @@ const AUDIO = (() => {
         ambNoise(0.022, 1100, 0.5);
         break;
       }
-      case "sea":
-        ambNoise(0.020, 240, 0.6);
-        ambBubbleTick();
+      case "opening": {
+        /* 片头：屏幕的屏嗡。比机房更低、更薄，只留一点点锯齿的毛刺 */
+        const t = ac.currentTime;
+        for (const [f, v] of [[52, 0.030], [104, 0.013], [156, 0.006]]) {
+          const o = ac.createOscillator(), gnode = ac.createGain();
+          o.type = "sawtooth"; o.frequency.value = f;
+          const lp = ac.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 240;
+          gnode.gain.value = v;
+          o.connect(lp); lp.connect(gnode); gnode.connect(master);
+          o.start(t);
+          ambNodes.push(o, gnode, lp);
+        }
+        ambNoise(0.009, 900, 0.5);
         break;
+      }
       case "chat":
       case "news":
       case "ui_backdrop":

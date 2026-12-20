@@ -27,6 +27,9 @@
 
 > 改完代码记得 **Ctrl+F5 硬刷新**。服务端已给静态文件加了 `no-cache`，但 `file://` 下
 > 浏览器仍可能拿缓存，硬刷新最稳。
+>
+> 小游戏是第四种：双击 **`game/index.html`**，只走浏览器本地存储（`ea_bugfix_progress`），
+> 不接 `server.py`。调试句柄与参数见 3.6。
 
 ---
 
@@ -54,7 +57,7 @@
 | `SAVE.describe(err)` | 把存档错误翻译成给人看的话 |
 | `A3D.ok` / `A3D.failReason` | 3D 背景（WebGL2）是否可用；不可用时 `failReason` 说明原因 |
 | `A3D.debugScene()` | 当前 3D 场景对象：`cam` / `lights` / `batches` / `dyn`，调光调构图时很好用 |
-| `AUDIO.ambience("sea")` | 手动切环境音（冒泡 / 鸟叫 / 柴火 / 机柜嗡鸣），试听用 |
+| `AUDIO.ambience("world_church")` | 手动切环境音（冒泡 / 鸟叫 / 柴火 / 机柜嗡鸣），试听用 |
 | `AUDIO.unlock()` | 手动解锁音频（自动播放被拦时用） |
 | `AUDIO.playBGM("study")` / `AUDIO.sfx("ding")` | 试听某首 BGM / 某个音效（白名单见校验器 `BGMS` / `SFX`） |
 | `CLAWD.owned` / `CLAWD.mood` / `CLAWD.lookX` | 桌宠是否到手 / 心情 / 当前视线方向 |
@@ -67,6 +70,7 @@
 | `ea_settings` | 文字速度 / 音量等设置 |
 | `ea_endings` | 已解锁结局 |
 | `ea_eggs_found` | 已发现的彩蛋 |
+| `ea_bugfix_progress` | **小游戏**「修复屎山」的进度（解锁、每关 commit 快照、图鉴）。和上面几条互不相干，删掉不影响主线 |
 
 清空全部存档：`localStorage.clear()` 然后刷新。
 
@@ -87,6 +91,8 @@ index.html?scene=c1_perm&trust=6&wanted=2&args=frag_first,frag_pet&flags=pass_lo
 | `bg` | 标题画面上直接预览某个 3D 背景（美术调试用，如 `?bg=nvidia`），不开始剧情 |
 | `q` | 强制 3D 画质：`?q=low` / `mid` / `high` / `auto`，覆盖设置里的档位 |
 | `perf` | 打开左下角的性能面板（存在即生效，如 `?perf=1`），详见 3.5.1 |
+| `opening` | 片头：`?opening=0` 不播、`?opening=1` 强制播（默认只在第一次「开始游戏」时播） |
+| `opening_t` | 把片头定格在第 N 秒（截图 / 调参用，如 `?opening_t=62`） |
 
 注意：**`tokens` 参数已经移除**（Token 数值机制已删）。
 
@@ -109,9 +115,15 @@ index.html?scene=c1_perm&trust=6&wanted=2&args=frag_first,frag_pet&flags=pass_lo
 背景是 `src/art3d/` 里现建的 WebGL2 场景（程序化几何 + 程序化贴图），不是图片。
 
 **最快的看法：双击 `art-preview.html`**（`file://` 可用）。左侧切场景、
-`全部场景` 生成缩略图、`游戏后期` 开关对比调色，`光影` 面板（或 `L`）调环境 / 每盏点光 / 后期色调的颜色和亮度，`复制 JSON` 一键复制（`file://` 下剪贴板不可用时回退到文本框）；底部有 FPS 和顶点数；
-画面里可以 **拖拽旋转 / Shift 或右键拖拽平移 / 滚轮缩放 / WASD 移动 / QE 升降 / R 重置**，
-`H` 纯净模式、`G` 缩略图、`P` 调试角标、`1–9` 直选；滚轮现在只缩放，不再切场景。
+`全部场景` 生成缩略图、`游戏后期` 开关对比调色，`光影` 面板（或 `L`）调**太阳颜色 / 亮度 / 方位角 / 高度角 / 硬度**、**体积光（丁达尔）强度 / 密度 / 前向散射 g / 贴地雾衰减 / 步进次数**、**太阳漂移开关**、太阳阴影的开关 / 覆盖范围 / 深度偏置 / 贴图边长、天光与地面反弹、每盏点光的颜色和强度、后期色调，`复制 JSON` 一键复制（`file://` 下剪贴板不可用时回退到文本框）；底部有 FPS、顶点数和当前移动速度；
+画面是**第一人称自由相机**：打开就站在该场景的设计机位（eye + 朝向），
+**拖拽看视角 / WASD 飞 / Q/E 升降 / Shift 加速 / Alt 减速 / 滚轮调移动速度 / `[` `]` 或 `Shift+滚轮` 调 FOV（18–110°）/ R 回默认机位**，
+`H` 纯净模式、`G` 缩略图、`P` 调试角标、`1–9` 直选；滚轮只调移动速度，不再切场景。
+触屏设备（或 `?touch=1` 强开）会多出一层虚拟按键：**左下摇杆 = WASD**、右侧 `升 / 降` = Q/E、`±速` = 滚轮替身，
+拖拽看视角本来就走 pointer 事件不用另配；窄屏（≤760px）自动收起左侧场景列表，切场景走`全部场景`网格。
+调机位时用 `机位` 面板（或 `C`）：实时显示 `eye / target / yaw·pitch / dir / fov`，
+`复制机位`（或 `Shift+C`）复制成能直接贴进 `world.js` 的一行 `cam: { eye: [...], target: [...], fov: 50 }`；
+「游戏合成」模式下读的是场景自己的相机，原始路径下读的是自由相机。
 纯净模式会把顶栏 / 侧栏 / 字幕 / 底栏都收起来，但左上角留一条调试角标
 （`FPS / 画布 / 合成 / 档位 / 3D 刷新率 / 缩放`）——画面干净了还能看读数。
 `?perf=1` 让非纯净模式也显示这条角标，`?perf=0` 或 `P` 键可以彻底关掉。
@@ -137,12 +149,15 @@ index.html?scene=c1_perm&trust=6&wanted=2&args=frag_first,frag_pet&flags=pass_lo
 
 1. **先确认渲染层活着**：控制台 `A3D.ok` 应为 `true`；`false` 看 `A3D.failReason`。
    `ds_room` 的吊灯有真 cubemap 阴影：`A3D.debugScene().__shadow` 有对象才说明 shadow map 建成功；没有就是 FBO/深度贴图构建失败，看控制台 `[A3D] 阴影构建失败`。
+   `world_church` 的**太阳平行光阴影**同理看 `A3D.debugScene().__sunShadow`（正交深度图，`{ tex, vp, size, far, bias }`），报错字样是 `[A3D] 太阳阴影构建失败`。
    `A3D` 都没定义，通常是 `index.html` 的 `src/art3d/*.js` 没加载（顺序：core → textures → props → worlds → worlds2 → art）。2. **看控制台有没有 shader 报错**：着色器编译失败会打印完整源码和行号，按行号改 `src/art3d/core.js`。
 3. **单独预览一个场景**：`index.html?bg=ds_room`（可选 id 见 DESIGN.md 4.6）。
    标题画面会盖在场景上，想看干净的画面可以在控制台
    `document.getElementById('titleScreen').style.display='none'`。
 4. **调光**：`const sc = A3D.debugScene(); sc.lights.sunCol = [1,1,1];`（物体偏暗）、
    `sc.lights.fogAmt = 0`（雾太重）、`sc.cam.fov` / `sc.cam.eye`（构图）。
+   太阳方向是 `sc.lights.sun`（单位向量，**指向太阳**），改完要 `sc.__sunShadow = undefined` 让它重建阴影；
+   明暗对比不够就压 `sc.lights.sunWrap`（1 = 老的环绕漫反射，0.2 左右才有硬方向光的明暗）。
    注意场景的 `update()` 每帧会覆盖相机，临时调构图先把 `sc.update = null`。
 5. **子物体跑偏 / 半个面消失**：先怀疑几何构造。`A3D.Builder` 的 `_pushQuad` 要求
    正好 4 个连续顶点，多塞一个顶点就会把别的三角形挤歪。
@@ -196,7 +211,7 @@ index.html?bg=ds_room&perf=1&q=low
    **几何边缘**，对镂空（`discard`）边缘完全无效。
 2. **alpha-to-coverage（A2C）**——镂空材质（树叶 / 海带 / 藤蔓）不再用硬阈值
    `discard`，而是把贴图 alpha 交给 MSAA 的覆盖度，4 个采样点按 alpha 抖动。
-   实测硬边像素数：`sea` 2877 → 288（−90%），`claude_door` 256 → 172（−33%），
+   实测硬边像素数：`ds_room` 2877 → 288（−90%），`world_church` 256 → 172（−33%），
    没有镂空的 `ds_room` 1638 → 1610（−1.7%，基本没动，说明别的没被改）。
    浏览器不给 MSAA（`SAMPLES == 1`）时自动退回老的硬阈值，观感和以前一模一样。
 3. **超采样（SSAA）**——梯子顶端的「原生」级：3D 按主画布的真实设备像素渲染，
@@ -267,6 +282,42 @@ VN 里背景「糊」比背景「跳」更容易被看出来，所以先砍帧�
 
 ---
 
+## 3.6 小游戏（`game/`）怎么调
+
+双击 **`game/index.html`**（`file://` 直开，和主线一样不依赖后端）。它是独立小游戏，
+控制台句柄、存档键都和主线分开——主线的 `SYS` / `ENGINE` 在这里不存在。
+
+| 参数 | 作用 |
+| --- | --- |
+| `?level=<n>` | 直接开第 n 关的简报（**未解锁会被拽回第 1 关**，先 `Esc → 选关` 打过前面） |
+| `?perf=1` | 右上角显示实测帧率与 `RENDER.draw` 耗时 |
+
+控制台速查：
+
+| 表达式 | 看什么 |
+| --- | --- |
+| `BUGFIX.state` | 状态机：`title/pick/brief/play/dead/win/end/codex/menu/revert` |
+| `BUGFIX.world` | **世界状态**（`tick`、`player`、`bugs`、`tools`、`cfg`、`lit/seen`、`commitLog`），可整份 `JSON.stringify` |
+| `BUGFIX.world.player` | 玩家是连续坐标：`x/y` 是格单位中心点（格 `tx` 占据 `[tx, tx+1)`），`cx/cy` 是所在格；`vx/vy` 是速度，`grounded/coyote/jumpBuf/dropT` 是横版状态 |
+| `WORLD.STEP_HZ` / `WORLD.DT` | 世界时钟 60 tick/秒；`tick` 是 60Hz 计数，所有机关冷却都按它算 |
+| `WORLD.brightness(BUGFIX.world, x, y)` | 某格此刻的光照记忆值 `0..1`（`0` = 没去过 / 已过期）。别写成 `BUGFIX.world.brightness(...)`，算法挂在 `WORLD` 上 |
+| `WORLD.observed(BUGFIX.world, x, y)` | 这格此刻在不在光源里（记忆不算） |
+| `WORLD.snap(BUGFIX.world)` | 当前 commit 快照的原文，回档就是把它灌回去 |
+| `BUGFIX.ctl.openTitle()` / `.restartLevel()` | 不点按钮也能切状态 |
+| `GSAVE.load()` | 进度（`unlocked` / 每关 commits / 图鉴） |
+| `localStorage.removeItem('ea_bugfix_progress')` | 清小游戏进度（**不会**碰主线存档） |
+
+关卡是数据，所以大部分问题先看 `game/src/levels.js` 那一关的 `rows` / `events`，
+再用 `python tools/validate_game.py` 复核尺寸、图例、虫位、配额与可达性。
+**校验器只证明几何可达，不证明打得过**：改完还是要进浏览器走一遍
+（进关 → 死一次 → 回档 → 落 commit → 图鉴 → 过关），黑暗 / 事件这类机制只有真跑才暴露。
+
+> 想要自动化，可以用 Chrome DevTools 协议把 `game/index.html` 用 `--headless=new` 打开、
+> 注入 `Runtime.evaluate` 收控制台报错并截图（草稿脚本放 `.tmp/`，不入库）。
+> headless 里没有真实 vsync，要反复 `Page.captureScreenshot` 逼合成器出帧，`requestAnimationFrame` 才会跑。
+
+---
+
 ## 4. 存档怎么调
 
 1. **确认后端**：控制台 `SAVE.label`。想强制用服务端就 `python server.py` 再打开页面。面板里点槽位会展开操作（读取 / 保存 / 导出 / 导入 / 删除），覆盖已有档与删除都会先弹确认。
@@ -328,6 +379,8 @@ VN 里背景「糊」比背景「跳」更容易被看出来，所以先砍帧�
 | 服务端（`server.py` / `SAVE_API.md`） | `python tools/test_save_server.py`，必须「全部通过」 |
 | 素材（`assets/`） | 重新生成 `manifest.js`，检查占位卡是否消失 |
 | 工具自身（`tools/*.py`） | 三个命令都要能跑通，输出与改动前一致或按预期变化 |
+| 小游戏关卡（`game/src/levels.js`） | `check_js.py` → `validate_game.py`（必须"关卡校验通过"）→ 浏览器 `?level=<n>` 真走一遍 |
+| 小游戏机制（`world.js` / `bugs.js` / `tiles.js`） | 上面三步 + 死一次 / 回档 / 落 commit / 图鉴各点一遍；照明改动要对比「全亮 · 记忆 · 遮罩」三档（3.6 有表达式） |
 
 ---
 

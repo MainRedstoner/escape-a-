@@ -2,7 +2,7 @@ name: 校验
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
 
@@ -36,6 +36,9 @@ jobs:
       - name: 无头通关模拟
         run: python tools/simulate_playthrough.py 40
 
+      - name: 小游戏关卡校验
+        run: python tools/validate_game.py
+
       - name: 存档服务冒烟测试
         run: python tools/test_save_server.py
 
@@ -52,6 +55,10 @@ jobs:
           case "$BRANCH" in
             feat/*|fix/*|refactor/*|story/*|art/*|docs/*|chore/*|test/*|perf/*|ci/*|build/*|style/*|release/*|dependabot/*)
               echo "分支名合规：$BRANCH"
+              ;;
+            dev)
+              # dev 是长期集成分支，发版时它本身就是 dev → main 的 PR 源
+              echo "分支名合规：$BRANCH（集成分支）"
               ;;
             *)
               echo "::error::分支名不合规：$BRANCH"

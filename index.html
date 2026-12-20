@@ -187,6 +187,17 @@
     text-align:center;line-height:1.9;}
   #titleMenu{margin-top:40px;display:flex;flex-direction:column;gap:2px;}
 
+  /* ---------- 片头（src/opening.js） ---------- */
+  /* 播放时盖住整个舞台；结束时被移除，标题或首屏就露出来了 */
+  #opCanvas{position:absolute;inset:0;width:1600px;height:900px;display:none;
+    z-index:65;background:#000;}
+  #opSkip{position:absolute;right:26px;bottom:22px;z-index:66;cursor:pointer;
+    font-size:13px;letter-spacing:3px;color:rgba(160,172,190,.5);
+    padding:6px 12px;border:1px solid rgba(70,83,106,.45);background:rgba(5,7,10,.55);}
+  #opSkip:hover{color:#fff;border-color:var(--clay);}
+  body.opening-on #titleScreen{display:none!important;}
+  body.opening-on #hud, body.opening-on #pet{visibility:hidden;}
+
   #confirmBox{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
     background:rgba(0,0,0,.72);z-index:70;}
   #confirmBox .panel{max-width:520px;text-align:center;border-top-color:var(--red);}
@@ -560,26 +571,36 @@
 
     <div id="confirmBox"><div class="panel"><p id="confirmText" style="font-size:20px;"></p>
       <div class="row"><button id="cfYes" class="danger">确定</button><button id="cfNo">取消</button></div></div></div>
+
+    <canvas id="opCanvas"></canvas>
+    <div id="opSkip" hidden>跳过 ▸</div>
   </div>
 </div>
 
 <script src="src/systems.js"></script>
 <script src="assets/manifest.js"></script>
 <script src="assets/shh.js"></script>
-<script src="src/art3d/core.js?v=109"></script>
-<script src="src/art3d/textures.js?v=109"></script>
-<script src="src/art3d/props.js?v=109"></script>
-<script src="src/art3d/flock.js?v=109"></script>
-<script src="src/art3d/decor.js?v=109"></script>
-<script src="src/art3d/worlds.js?v=109"></script>
-<script src="src/art3d/worlds2.js?v=109"></script>
-<script src="src/art.js?v=35"></script>
+<script src="src/art3d/core.js?v=130"></script>
+<script src="src/art3d/textures.js?v=123"></script>
+<script src="src/art3d/props.js?v=125"></script>
+<script src="src/art3d/flock.js?v=110"></script>
+<script src="src/art3d/decor.js?v=110"></script>
+<script src="src/art3d/worlds.js?v=111"></script>
+<script src="src/art3d/worlds2.js?v=110"></script>
+<!-- 大世界：一张地图四个视角。分区文件先加载，world.js 最后注册 -->
+<script src="src/art3d/world_github.js?v=131"></script>
+<script src="src/art3d/world_hf.js?v=131"></script>
+<script src="src/art3d/world_shit.js?v=131"></script>
+<script src="src/art3d/world.js?v=219"></script>
+<script src="src/art.js?v=37"></script>
 <script src="src/audio.js"></script>
 <script src="src/token-choice.js"></script>
 <script src="src/pet.js"></script>
-<script src="src/script.js"></script>
-<script src="src/script_ch2.js"></script>
+<script src="src/script.js?v=181"></script>
+<script src="src/script_ch2.js?v=181"></script>
 <script src="src/save.js"></script>
+<script src="src/opening_script.js?v=1"></script>
+<script src="src/opening.js?v=1"></script>
 <script src="src/engine.js"></script>
 </body>
 </html>
