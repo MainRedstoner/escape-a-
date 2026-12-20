@@ -313,7 +313,7 @@ window.WORLD = (() => {
       tools: { test: (lv.tools && lv.tools.test) || 0 },
       commitLog: [], entropy: 0, reverted: 0, kills: 0, seenKinds: {},
       /* 本局统计：只给通关时的成就判定用。不进快照（回档不抹掉「曾经」），重进关卡重新归零。 */
-      runStats: { deaths: 0, leakFails: 0, crawlerTriggers: 0, logUses: 0, manualCommits: 0, depsSolved: 0 },
+      runStats: { deaths: 0, leakFails: 0, crawlerTriggers: 0, logUses: 0, manualCommits: 0, depsSolved: 0, legacyTests: 0 },
       tick: 0, seed: opts.seed || (1234 + li * 77), rng: U.rngNew(opts.seed || (1234 + li * 77)),
       fired: {}, notes: [], toasts: [], flags: {}, tutFlags: {}, tutStep: 0,
       tutArm: 0, talkStep: 0, talkLine: 0,
@@ -555,7 +555,7 @@ window.WORLD = (() => {
         toast(W, "「" + kk.label + "」不用盖测试 —— 配额留给祖传虫 / 本体", "warn");
         return;
       }
-      W.tools.test--; bug.tested = true; sfx("test");
+      W.tools.test--; bug.tested = true; W.runStats.legacyTests++; sfx("test");
       toast(W, "给「" + kk.label + "」盖了测试，现在删它不会复发", "good");
       flag(W, "test");
       return;

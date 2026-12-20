@@ -9,7 +9,7 @@
 
 window.ACHIEVE = (() => {
   const DEFS = [
-    { id: "missed", name: "漏网之鱼",
+    { id: "missed", name: "漏网之鱼", skip: ["l1"],
       desc: "合并时场上仍有未解决的甲虫（包括隐藏起来的爬墙虫）",
       test: (W, st) => W.bugs.length > 0 || (W.crawlers || []).length > 0 },
     { id: "perfect", name: "完美收工",
@@ -18,6 +18,9 @@ window.ACHIEVE = (() => {
     { id: "hidden", name: "深藏不露", levels: ["l3", "l5"],
       desc: "从未触发过爬墙虫",
       test: (W, st) => (st.crawlerTriggers || 0) === 0 },
+    { id: "blind", name: "盲写宗师", levels: ["l2", "l3", "l4", "l5", "l6"],
+      desc: "从未对祖传虫按 K 测试",
+      test: (W, st) => (st.legacyTests || 0) === 0 },
     { id: "pip", name: "pip install -r", levels: ["l4"],
       desc: "成功解决依赖",
       test: (W, st) => !!W.flags.depsDone },
@@ -44,6 +47,7 @@ window.ACHIEVE = (() => {
     const out = [];
     for (const a of DEFS) {
       if (a.levels && a.levels.indexOf(W.id) < 0) continue;
+      if (a.skip && a.skip.indexOf(W.id) >= 0) continue;
       out.push({ id: a.id, name: a.name, desc: a.desc, got: !!a.test(W, st) });
     }
     return out;
