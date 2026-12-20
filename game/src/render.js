@@ -1669,6 +1669,13 @@ window.RENDER = (() => {
   }
 
   /* ---------------- 内存泄漏：指针 / OOM / 8x8 排雷 ---------------- */
+  /** 鼠标指针轮廓：尖端在 (x,y)，尺寸 s（外圈指针用 TS，排雷里按格子缩放）。 */
+  function tracePtr(x, y, s) {
+    ctx.beginPath();
+    ctx.moveTo(x, y); ctx.lineTo(x + s * 0.30, y + s * 0.30); ctx.lineTo(x + s * 0.13, y + s * 0.30);
+    ctx.lineTo(x + s * 0.20, y + s * 0.44); ctx.lineTo(x + s * 0.13, y + s * 0.48);
+    ctx.lineTo(x + s * 0.06, y + s * 0.34); ctx.lineTo(x, y + s * 0.40); ctx.closePath();
+  }
   function drawLeakPtrs(W) {
     for (const lk of W.leaks) {
       if (!lk.on || !lk.ptr) continue;
@@ -1677,10 +1684,7 @@ window.RENDER = (() => {
       ctx.shadowColor = "#c77dff"; ctx.shadowBlur = 10;
       ctx.fillStyle = "#e6c6ff";
       // 鼠标指针形状
-      ctx.beginPath();
-      ctx.moveTo(x, y); ctx.lineTo(x + TS * 0.30, y + TS * 0.30); ctx.lineTo(x + TS * 0.13, y + TS * 0.30);
-      ctx.lineTo(x + TS * 0.20, y + TS * 0.44); ctx.lineTo(x + TS * 0.13, y + TS * 0.48);
-      ctx.lineTo(x + TS * 0.06, y + TS * 0.34); ctx.lineTo(x, y + TS * 0.40); ctx.closePath();
+      tracePtr(x, y, TS);
       ctx.fill();
       ctx.restore();
     }
@@ -1700,7 +1704,7 @@ window.RENDER = (() => {
   function drawLeakGame(W) {
     const g = W.leakGame;
     if (!g) return;
-    const N = 8;
+    const LG = WORLD.LG, N = LG.SIZE;
     const cell = Math.floor(Math.min(view.w, view.h) / 11);
     const grid = cell * N;
     const ox = Math.floor((view.w - grid) / 2), oy = Math.floor((view.h - grid) / 2);
@@ -1710,7 +1714,7 @@ window.RENDER = (() => {
     ctx.strokeStyle = "#c77dff"; ctx.lineWidth = 2; ctx.strokeRect(ox - 16, oy - 44, grid + 32, grid + 76);
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillStyle = "#e6c6ff"; ctx.font = "bold " + Math.floor(cell * 0.42) + "px monospace";
-    ctx.fillText("内存泄漏 · 排雷  轮 " + Math.min(g.round + 1, 3) + "/3", view.w / 2, oy - 24);
+    ctx.fillText("内存泄漏 · 排雷  轮 " + Math.min(g.round + 1, LG.ROUNDS) + "/" + LG.ROUNDS, view.w / 2, oy - 24);
     // 格子 + 安全区
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const px = ox + x * cell, py = oy + y * cell;
@@ -1719,17 +1723,22 @@ window.RENDER = (() => {
       ctx.strokeStyle = inSafe ? "rgba(120,255,170,.8)" : "rgba(120,140,200,.25)";
       ctx.lineWidth = 1; ctx.strokeRect(px + 0.5, py + 0.5, cell - 1, cell - 1);
     }
-    // 指针
+    // 玩家操作的指针：和外圈泄漏旁那只是同一种鼠标箭头，换青蓝色
     const px = ox + g.ptr.x * cell, py = oy + g.ptr.y * cell;
-    ctx.fillStyle = "#7fd4ff";
-    ctx.fillRect(px + cell * 0.2, py + cell * 0.2, cell * 0.6, cell * 0.6);
-    ctx.fillStyle = "#062033";
-    ctx.beginPath(); ctx.arc(px + cell * 0.5, py + cell * 0.5, cell * 0.14, 0, Math.PI * 2); ctx.fill();
+    const ps = cell * 1.5;
+    const cxp = px + cell * 0.5 - ps * 0.15, cyp = py + cell * 0.5 - ps * 0.24;
+    ctx.save();
+    ctx.shadowColor = "#7fd4ff"; ctx.shadowBlur = 10;
+    ctx.fillStyle = "#7fd4ff"; tracePtr(cxp, cyp, ps); ctx.fill();
+    ctx.shadowBlur = 0; ctx.strokeStyle = "#062033"; ctx.lineWidth = Math.max(1.5, cell * 0.035); ctx.stroke();
+    ctx.restore();
     // 阶段 + 倒计时
-    const remain = g.phase === "free" ? Math.max(0, 3 - g.t) : Math.max(0, 2 - g.t);
+    const free = g.phase === "free";
+    const remain = free ? Math.max(0, LG.FREE - g.t) : Math.max(0, LG.LIMIT[g.round] - g.t);
     ctx.font = "bold " + Math.floor(cell * 0.4) + "px monospace";
-    ctx.fillStyle = g.phase === "free" ? "#9cc8ff" : "#8effb6";
-    ctx.fillText(g.phase === "free" ? "自由活动 " + remain.toFixed(1) + "s" : "停进绿色安全区！" + remain.toFixed(1) + "s",
+    ctx.fillStyle = free ? "#9cc8ff" : "#8effb6";
+    ctx.fillText(free ? "自由活动 " + remain.toFixed(1) + "s"
+      : "停进 " + g.safe.w + "×" + g.safe.h + " 安全区！" + remain.toFixed(1) + "s",
       view.w / 2, oy + grid + 18);
     ctx.restore();
   }

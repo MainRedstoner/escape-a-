@@ -68,9 +68,10 @@ window.WORLD = (() => {
 
   /* ---------------- 内存泄漏 · 指针排雷（8x8 内部小游戏） ----------------
    * 外圈：泄漏源长大、站进去 5 秒 OOM；源旁有个躲避玩家的指针，碰到它进入内部。
-   * 内部：8x8 矩阵操作指针，每轮「自由 3 秒 → 高亮安全区 → 2 秒内站进去」，
+   * 内部：8x8 矩阵操作指针。首次进入先自由活动 2 秒，随后每轮出现更小、更短的安全区：
+   * 3×3 / 2 秒 → 2×2 / 1.4 秒 → 1×1 / 0.8 秒；两轮之间不再给自由活动，过关立刻接下一轮。
    * 连续完成 LG.ROUNDS 轮解除泄漏；失败则退回外圈、重置 OOM，并让指针先忽略碰撞 2 秒再恢复。 */
-  const LG = { SIZE: 8, ROUNDS: 3, FREE: 3, SAFE: 2, SAFE_W: 2, SAFE_H: 2 };
+  const LG = { SIZE: 8, ROUNDS: 3, FREE: 2, LIMIT: [2, 1.4, 0.8], SAFE: [3, 2, 1] };
   const OOM_LIMIT = 5;   // 站在泄漏圈里多少秒 OOM（圈会涨大，留够跑出去的时间）
   const PTR_GRACE = 2;   // 排雷失败被甩出来后，指针忽略玩家碰撞的秒数（别当场又被吸回内部）
 
@@ -966,11 +967,12 @@ window.WORLD = (() => {
     W.leakGame = { li, round: 0, phase: "free", t: 0, ptr: { x: 3, y: 3 }, safe: null };
     W.flags.o2 = 0;
     sfx("glitch");
-    toast(W, "碰到指针 —— 进入泄漏内部！把指针停进高亮安全区，连续 " + LG.ROUNDS + " 轮解除泄漏", "tut");
+    toast(W, "碰到指针 —— 进入泄漏内部！先自由活动 " + LG.FREE + " 秒，再连续 " + LG.ROUNDS + " 轮停进越来越小、限时越来越短的安全区", "tut");
     note(W, "进入内存泄漏内部");
   }
-  function pickSafe(W) {
-    return { x: U.rint(W.rng, LG.SIZE - LG.SAFE_W + 1), y: U.rint(W.rng, LG.SIZE - LG.SAFE_H + 1), w: LG.SAFE_W, h: LG.SAFE_H };
+  function pickSafe(W, round) {
+    const n = LG.SAFE[round] || 1;
+    return { x: U.rint(W.rng, LG.SIZE - n + 1), y: U.rint(W.rng, LG.SIZE - n + 1), w: n, h: n };
   }
   function tickLeakGame(W) {
     const g = W.leakGame, I = U.Input;
@@ -984,15 +986,17 @@ window.WORLD = (() => {
     }
     g.t += DT;
     if (g.phase === "free") {
-      if (g.t >= LG.FREE) { g.phase = "safe"; g.t = 0; g.safe = pickSafe(W); sfx("alarm"); }
-    } else if (g.phase === "safe" && g.t >= LG.SAFE) {
+      if (g.t >= LG.FREE - 1e-9) { g.phase = "safe"; g.t = 0; g.safe = pickSafe(W, 0); sfx("alarm"); }
+    } else if (g.phase === "safe" && g.t >= LG.LIMIT[g.round] - 1e-9) {
       const s = g.safe;
       const ok = g.ptr.x >= s.x && g.ptr.x < s.x + s.w && g.ptr.y >= s.y && g.ptr.y < s.y + s.h;
       if (ok) {
         g.round++;
         if (g.round >= LG.ROUNDS) { resolveLeak(W); return; }
-        g.phase = "free"; g.t = 0; g.safe = null;
-        sfx("uiOk"); toast(W, "第 " + g.round + "/" + LG.ROUNDS + " 轮完成，继续", "good");
+        /* 轮间不再给自由活动：立刻刷新下一处更小、限时更短的安全区 */
+        g.t = 0; g.safe = pickSafe(W, g.round);
+        sfx("uiOk");
+        toast(W, "第 " + g.round + "/" + LG.ROUNDS + " 轮完成 —— 下一处 " + g.safe.w + "×" + g.safe.h + "、" + LG.LIMIT[g.round] + " 秒！", "good");
       } else { failLeakGame(W); return; }
     }
   }
@@ -1971,7 +1975,7 @@ window.WORLD = (() => {
   function sfx(cue) { if (window.GSFX) GSFX.play(cue); }
 
   return {
-    STEP_HZ, DT, BUG_HIT, OOM_LIMIT, bindLevels, create, tick, act, tutAck, tutNow,
+    STEP_HZ, DT, BUG_HIT, OOM_LIMIT, LG, bindLevels, create, tick, act, tutAck, tutNow,
     talkNow, talkNext,
     revert, snap, restore, pushCommit, doCommit, atCommitTile,
     tile, look, setTile, dyn, observed, brightness, memLeft, fogR, updateLight, solidAt, bugBlock, isPitAt, supportAt,
