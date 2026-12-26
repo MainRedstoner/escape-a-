@@ -49,21 +49,6 @@ window.BUGS = (() => {
 
   /* ---------------- 种类表 ---------------- */
   const KINDS = {
-    docile: {
-      label: "教学虫", hint: "第一关的道具虫：爬得慢，专门让你认识死亡和回档。",
-      speed: 10, lethal: true,
-      ai(W, b) {
-        if (b.cd-- > 0) return;
-        b.cd = stepCd(W, this);
-        const p = W.player;
-        if (Math.abs(p.x - b.x) + Math.abs(p.y - b.y) > 7) {         // 太远就原地晃悠
-          if (!W.move(b, b.dx, b.dy)) { b.dx = -b.dx; b.dy = -b.dy; }
-          return;
-        }
-        const dx = Math.sign(p.x - b.x), dy = Math.sign(p.y - b.y);
-        if (!W.move(b, dx, 0)) W.move(b, 0, dy);
-      }
-    },
     walk: {
       label: "游荡甲虫", hint: "顺着一条道来回爬，撞到代码墙就掉头。",
       speed: 8, lethal: true,
@@ -174,14 +159,6 @@ window.BUGS = (() => {
         if (b.rx == null) { b.rx = W.rnd() < 0.5 ? 1 : 0; }
         if (b.rx) W.move(b, Math.sign(b.dx || 1), 0) || (b.rx = 0);
         else W.move(b, 0, Math.sign(b.dy || 1)) || (b.rx = 1);
-      }
-    },
-    crawler: {
-      label: "爬墙虫", hint: "藏进天花板的方块里，等你从下面经过才随机扑出一只 —— 抬头看是没用的。没触发时 CI 也扫不到它。",
-      speed: 2, lethal: true, sideOnly: true,
-      ai() {
-        /* 爬墙虫是潜伏陷阱：开局不建实体（world.W.crawlers），触发时才生成随机甲虫。
-         * 这里刻意什么都不做。 */
       }
     },
     timer: {

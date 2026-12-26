@@ -9,7 +9,7 @@
   1. 图例字符是否认识（表里同步一份 game/src/tiles.js 的字符集）
   2. rows / rowsB 的行数与行宽是否等于 h / w（差一个字符整张图就错位）
   3. 起点 @ / commit 点 o / PR 门 P 是否齐备且唯一
-  4. 虫子坐标是否越界、是否生在墙里、kind 是否存在
+  4. 虫子坐标是否越界、是否生在墙里、kind 是否存在；天花板伏击点是否在横版空地
   5. 祖传虫 + 祖传本体的数量是否 ≤ 测试配额（含事件发出来的 giveTests）
      —— 多出来的祖传虫删不掉，关卡直接不可通关
   6. 事件里引用的 act 是否是 world.js 认识的动作、该带 at 的有没有带
@@ -36,8 +36,8 @@ DEFAULT = os.path.join("game", "src", "levels.js")
 # 与 game/src/tiles.js 的 DEFS 同步
 TILE_CHARS = set(" .#_+~\"&tsdbjwm gC!oPxXl") - {"X", " "}
 LEGAL = set(" .#_+~\"&tsdbjwmgC!oxPld") | {"@"}
-BUG_KINDS = {"docile", "walk", "chase", "legacy", "breeder", "egg", "jumper",
-             "heisen", "crawler", "timer", "boss"}
+BUG_KINDS = {"walk", "chase", "legacy", "breeder", "egg", "jumper",
+             "heisen", "timer", "boss"}
 ACTS = {"msg", "spawn", "scramble", "unscramble", "fakePr", "snakes"}
 NEEDS_AT = {"fakePr"}   # spawn 可以不给 at（随机黑暗格）
 NEEDS_R = set()
@@ -71,7 +71,7 @@ def split_top(inner):
     return out
 
 
-INLINE_ARRAY = re.compile(r"^(\s*)(bugs|events|mutate)\s*:\s*\[(.*)\]\s*,?\s*$")
+INLINE_ARRAY = re.compile(r"^(\s*)(bugs|events|mutate|ambush)\s*:\s*\[(.*)\]\s*,?\s*$")
 
 
 def expand(text_lines):
@@ -102,7 +102,7 @@ def read_levels(path):
         m = re.search(r'\bid:\s*"([^"]+)"', line)
         if m:
             cur = {"id": m.group(1), "lines": [], "rows": [], "rowsB": [],
-                   "bugs": [], "acts": [], "mutate": [], "giveTests": 0, "lineno": lineno}
+                   "bugs": [], "ambush": [], "acts": [], "mutate": [], "giveTests": 0, "lineno": lineno}
             levels.append(cur)
             block = None
         if cur is None:
@@ -110,7 +110,7 @@ def read_levels(path):
         cur["lines"].append(line)
 
         opened = re.match(r'\s*(\w+)\s*:\s*\[\s*$', line)
-        if opened and opened.group(1) in ("rows", "rowsB", "bugs", "events", "mutate"):
+        if opened and opened.group(1) in ("rows", "rowsB", "bugs", "ambush", "events", "mutate"):
             block = opened.group(1)
             continue
         if block and re.match(r"\s*\],?\s*$", line):
@@ -147,6 +147,11 @@ def read_levels(path):
             bm = re.search(r'\{\s*at:\s*\[\s*(\d+)\s*,\s*(\d+)\s*\]\s*,\s*kind:\s*"([a-z]+)"', line)
             if bm:
                 cur["bugs"].append((int(bm.group(1)), int(bm.group(2)), bm.group(3)))
+            continue
+        if block == "ambush":
+            am = re.search(r'\{\s*at:\s*\[\s*(\d+)\s*,\s*(\d+)\s*\]\s*(?:,\s*range:\s*(\d+)\s*)?\}', line)
+            if am:
+                cur["ambush"].append((int(am.group(1)), int(am.group(2)), int(am.group(3) or 4)))
             continue
         if block in ("events", "mutate"):
             for am in re.finditer(r'act:\s*"([A-Za-z]+)"', line):
@@ -295,6 +300,19 @@ def check(lv):
         if kind in RECUR_KINDS:
             recurl += 1
 
+    # 天花板伏击点：只有横版会触发，触发时在原点 spawn 随机虫，所以必须是可生成的空地。
+    for (bx, by, rng) in lv["ambush"]:
+        if mode != "side":
+            ps.append(Prob(rid, f"伏击点只在横版生效：({bx},{by})"))
+        if not (0 <= bx < w and 0 <= by < h):
+            ps.append(Prob(rid, f"伏击点越界：({bx},{by}) 图是 {w}x{h}"))
+        elif by < len(rows) and bx < len(rows[by]):
+            ch = rows[by][bx]
+            if ch in "#w~&x":
+                ps.append(Prob(rid, f"伏击点落在实心/坑洞格：({bx},{by}) 是 {ch!r}，触发时 spawn 会被挡掉"))
+        if rng <= 0:
+            ps.append(Prob(rid, f"伏击范围必须大于 0：({bx},{by}) range={rng}"))
+
     budget = lv.get("test", 0) + lv.get("giveTests", 0)
     if recurl > budget and not lv.get("autoKill"):
         ps.append(Prob(rid, f"祖传虫/本体 {recurl} 只，但测试配额只有 {budget} 份 —— 删不干净，无法解锁 PR"))
@@ -339,7 +357,7 @@ def check(lv):
                     if (x, y) not in rr:
                         ps.append(Prob(rid, f"({x},{y}) 从起点走不到（{label} 图层）"))
                 for bx, by, kind in lv["bugs"]:
-                    if (bx, by) not in rr and kind != "crawler" and not lv.get("autoKill"):
+                    if (bx, by) not in rr and not lv.get("autoKill"):
                         ps.append(Prob(rid, f"虫 {kind} @({bx},{by}) 玩家走不到，杀不掉"))
     return ps
 
@@ -365,7 +383,7 @@ def main():
         probs.extend(ps)
         mark = "×" if ps else "✓"
         print(f"  {mark} {lv['id']:<4} {lv.get('mode','top'):<4} {w}x{len(lv['rows'])} "
-              f"虫 {len(lv['bugs'])} 事件 {len(lv['acts'])} 熵增点 {len(lv['mutate'])} commit {len([1 for r in lv['rows'] for c in r if c == 'o'])}"
+              f"虫 {len(lv['bugs'])} 伏击 {len(lv['ambush'])} 事件 {len(lv['acts'])} 熵增点 {len(lv['mutate'])} commit {len([1 for r in lv['rows'] for c in r if c == 'o'])}"
               f"{'  图层B' if lv['rowsB'] else ''}")
     if probs:
         print(f"\n问题 {len(probs)} 处：")
