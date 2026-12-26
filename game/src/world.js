@@ -419,14 +419,15 @@ window.WORLD = (() => {
   /* CI 抖动：流水线不是常亮的，它每隔一会儿就要"重试"一次。
    * 亮 onT 个 tick、熄 offT 个 tick（缺省 10/6 是旧 8Hz 时代的数，换算后 = 亮 1.25 秒 / 熄 0.75 秒，
    * 一个周期正好 2 秒），熄的那几 tick 既不扫人也不扫虫，那是留给玩家穿过去的缝。
-   * 全部由 bd.t 推出来，纯数据进快照，回档后节奏一模一样。 */
+   * 全部由 bd.t 推出来，纯数据进快照，回档后节奏一模一样。
+   * loop:true 的红光带走出边界后从另一侧折返，不会把 on 置 false —— 相位 3 靠它常驻 4 条 CI。 */
   function mkBand(c) {
     const axis = c.axis || (c.dir === "n" || c.dir === "s" ? "y" : "x");
     /* 关卡里的 onT/offT 是旧 8Hz tick 数（缺省 10/6 = 亮 1.25s / 熄 0.75s） */
     const onT = Math.round((c.onT || 10) * S), offT = Math.round((c.offT || 6) * S);
     return { axis, pos: axis === "y" ? c.at[1] : c.at[0], dir: (c.dir === "w" || c.dir === "n") ? -1 : 1,
              speed: c.speed || 0.5, thick: 0.5, on: true,
-             onT, offT, cyc: onT + offT, t: 0, lit: true, justLit: false };
+             onT, offT, cyc: onT + offT, t: 0, lit: true, justLit: false, loop: !!c.loop };
   }
   function beltDirOf(lv, x, y) {
     for (const b of (lv.belts || [])) if (b.at[0] === x && b.at[1] === y) return b.dir || "e";
@@ -1762,12 +1763,16 @@ window.WORLD = (() => {
       m.x = nx; m.y = ny;
     }
 
-    /* CI 红光带：亮着扫平一切，熄灯的几 tick 是缝 */
+    /* CI 红光带：亮着扫平一切，熄灯的几 tick 是缝。loop 的带子越界后从另一侧折返，永远在场。 */
     for (const bd of W.bands) {
       if (!bd.on) continue;
       const was = bd.lit;
+      const axisLen = bd.axis === "x" ? W.w : W.h;
       bd.pos += bd.dir * bd.speed * DT;
-      if (bd.pos < -3 || bd.pos > (bd.axis === "x" ? W.w : W.h) + 3) { bd.on = false; continue; }
+      if (bd.loop) {
+        if (bd.pos < 0) bd.pos += axisLen;
+        else if (bd.pos >= axisLen) bd.pos -= axisLen;
+      } else if (bd.pos < -3 || bd.pos > axisLen + 3) { bd.on = false; continue; }
       bd.t++;
       bd.lit = (bd.t % bd.cyc) < bd.onT;
       bd.justLit = !was && bd.lit;
@@ -1906,6 +1911,8 @@ window.WORLD = (() => {
 
   function win(W) {
     if (W.won) return;
+    /* 第 6 关相位 2（good / bad 都一样）的 P 不是终点，是通往相位 3 的门。 */
+    if (W.phase === 1 && LEVELS[W.li].phase3) { enterPhase3(W); return; }
     W.won = true;
     sfx("pr");
     if (W.onWin) W.onWin();
@@ -1916,18 +1923,18 @@ window.WORLD = (() => {
    * l6 同样按依赖通没通分支：good 是自动直行的蟒蛇模块快线，bad 是蟒蛇模块迷宫。
    * 跨相位保留击杀 / 熵 / 回档数 / 图鉴 / commit 历史 / RNG，地图 / 虫群 / 光照 / 事件 /
    * 教学全换成新相位的。整份世界仍可 JSON 快照，回档照常。 */
+  /** 跨相位保留的本局运行状态；其余字段一律换成新相位建出来的。 */
+  const PHASE_KEEP = { li: 1, id: 1, name: 1, kills: 1, entropy: 1, reverted: 1, seenKinds: 1, runStats: 1,
+                       commitLog: 1, tick: 1, seed: 1, rng: 1, idc: 1,
+                       api: 1, onCommit: 1, onDeath: 1, onWin: 1, onToast: 1, onTut: 1, onPhase: 1 };
   function enterPhase2(W) {
     const p2 = LEVELS[W.li].phase2;
     const good = !!W.flags.depsDone;
     const variant = good ? p2.good : p2.bad;
     const fresh = create(W.li, { phase: variant, phaseKind: good ? "good" : "bad" });
-    /* 这些是「本局运行状态」，跨相位保留；其余字段一律换成新相位建出来的。 */
-    const KEEP = { li: 1, id: 1, name: 1, kills: 1, entropy: 1, reverted: 1, seenKinds: 1, runStats: 1,
-                   commitLog: 1, tick: 1, seed: 1, rng: 1, idc: 1,
-                   api: 1, onCommit: 1, onDeath: 1, onWin: 1, onToast: 1, onTut: 1, onPhase: 1 };
     const depsDone = W.flags.depsDone;
     for (const k in fresh) {
-      if (KEEP[k] || typeof fresh[k] === "function") continue;
+      if (PHASE_KEEP[k] || typeof fresh[k] === "function") continue;
       W[k] = fresh[k];
     }
     W.phase = 1;
@@ -1950,6 +1957,30 @@ window.WORLD = (() => {
     } else {
       toast(W, good ? "依赖链全通 —— PR 把你送上一座干净的桥" : "依赖没踩通 —— PR 把你甩进了一座黑暗迷宫", good ? "good" : "bad");
     }
+  }
+
+  /** 第 6 关 · 相位 3（终审）：相位 2 的 good / bad 走到 P 后都进到这里。
+   *  与 enterPhase2 一样只保留本局运行状态，换掉地图 / 虫群 / 机关 / 光照 / 事件 / 教学。
+   *  phaseKind 设成 final，不能沿用 good —— 否则 tick 里的「good 陈列室」会把相位 3 的甲虫永远冻住。 */
+  function enterPhase3(W) {
+    const p3 = LEVELS[W.li].phase3;
+    if (!p3) return false;
+    const fresh = create(W.li, { phase: p3, phaseKind: "final" });
+    const depsDone = !!W.flags.depsDone;
+    for (const k in fresh) {
+      if (PHASE_KEEP[k] || typeof fresh[k] === "function") continue;
+      W[k] = fresh[k];
+    }
+    W.phase = 2;
+    W.phaseKind = "final";
+    W.flags.depsDone = depsDone;   // 记着走的是 good 还是 bad 分支；成就判定要用
+    W.fired = {};
+    U.Input.unscramble(); U.Input.clear();
+    updateLight(W);
+    pushCommit(W, "自动存档 · 相位 3 · 终审时刻", false, "auto");
+    if (W.onPhase) W.onPhase(W.phaseKind);
+    toast(W, "相位 3 · 终审：横版终局 —— 4 条 CI 永不停歇，祖传本体、天花板伏击和内存泄漏都在这关等着", "bad");
+    return true;
   }
 
   /* ================= 第 4 关 · 双蛇相扣 =================
@@ -2279,7 +2310,7 @@ window.WORLD = (() => {
     revert, snap, restore, pushCommit, doCommit, atCommitTile,
     tile, look, setTile, dyn, observed, brightness, memLeft, fogR, updateLight, solidAt, bugBlock, isPitAt, supportAt,
     spawn, removeBug, killBug, bugAt, adjacentBug, explode, die, inb, idx, keyOf,
-    stepPlayer, resolvePlayer, doLog, mutate, act1, fire, checkPr, jump, enterPhase2,
+    stepPlayer, resolvePlayer, doLog, mutate, act1, fire, checkPr, jump, enterPhase2, enterPhase3,
     snakeShape, snakeProgress,
     bugs: () => BUGS, level: W => LEVELS[W.li], levels: () => LEVELS
   };

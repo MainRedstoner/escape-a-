@@ -100,6 +100,16 @@ window.BUGFIX = (() => {
         WORLD.enterPhase2(W);
       }
     }
+    /* ?phase3=good|bad：测试用直达 —— 先按对应分支建出相位 2，再直接送进相位 3；不写默认 bad。 */
+    if (params.phase3 != null) {
+      li = LEVELS.length - 1;
+      ctl.enterLevel();
+      if (W) {
+        W.flags.depsDone = /^(good|g)$/i.test(String(params.phase3));
+        if (!W.phase) WORLD.enterPhase2(W);
+        WORLD.enterPhase3(W);
+      }
+    }
     lastT = 0;
     rafId = requestAnimationFrame(frame);
   }
