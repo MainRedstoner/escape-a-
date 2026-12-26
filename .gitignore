@@ -2,6 +2,9 @@
 .mimosa/
 .zcode/
 .qoder/
+.agent/
+.vscode/
+.codebuddy/
 
 # 浏览器走查产物
 .playwright-mcp/
@@ -20,7 +23,8 @@ Desktop.ini
 
 # Python
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
 
 # 美术生成 / 训练的本地产物（数据集 / venv / sd-scripts / LoRA 权重输出等）
 # 体积大且不进仓库
@@ -28,3 +32,6 @@ __pycache__/
 
 # 存档服务数据目录（server.py 写入）
 saves/
+
+# 工作树
+.worktrees
