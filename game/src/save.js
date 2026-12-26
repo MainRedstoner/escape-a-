@@ -42,6 +42,8 @@ window.GSAVE = (() => {
     if (!p || p.format !== FORMAT) return null;
     if (!p.levels) p.levels = {};
     if (!p.codex) p.codex = {};
+    /* 图鉴只认当前虫种表：删掉的旧虫种（或改名后的残留）不留条目，免得收录数虚高。 */
+    for (const k in p.codex) if (!window.BUGS || !Object.prototype.hasOwnProperty.call(BUGS.KINDS, k)) delete p.codex[k];
     if (!p.total) p.total = { deaths: 0, reverts: 0, commits: 0, kills: 0, playSec: 0 };
     if (typeof p.unlocked !== "number") p.unlocked = 0;
     p.version = VERSION;

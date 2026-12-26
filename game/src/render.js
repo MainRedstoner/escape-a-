@@ -918,7 +918,7 @@ window.RENDER = (() => {
     ctx.globalAlpha = alpha;
     const col = { docile: "#8f6a3a", walk: "#9c7b3f", chase: "#b0483f", legacy: "#6f5aa0",
                   breeder: "#3f8f6a", egg: "#cfd6dd", jumper: "#3fa0b0", heisen: "#c06ad0",
-                  crawler: "#7a8f3f", timer: "#d9a13a", boss: "#5d3a2a" }[b.kind] || "#9c7b3f";
+                  timer: "#d9a13a", boss: "#5d3a2a" }[b.kind] || "#9c7b3f";
     const wig = Math.sin(time * 12 + b.id) * 0.12;
     ctx.translate(px, py);
     if ((b.dx || 0) < 0) ctx.scale(-1, 1);

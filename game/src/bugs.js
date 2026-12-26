@@ -176,14 +176,6 @@ window.BUGS = (() => {
         else W.move(b, 0, Math.sign(b.dy || 1)) || (b.rx = 1);
       }
     },
-    crawler: {
-      label: "爬墙虫", hint: "藏进天花板的方块里，等你从下面经过才随机扑出一只 —— 抬头看是没用的。没触发时 CI 也扫不到它。",
-      speed: 2, lethal: true, sideOnly: true,
-      ai() {
-        /* 爬墙虫是潜伏陷阱：开局不建实体（world.W.crawlers），触发时才生成随机甲虫。
-         * 这里刻意什么都不做。 */
-      }
-    },
     timer: {
       label: "定时虫", hint: "它在倒数。炸了以后十字方向三格内全灭，并且裂成三只。",
       speed: 0, lethal: true, fuse: 16,

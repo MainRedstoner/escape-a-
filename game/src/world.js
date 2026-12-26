@@ -322,11 +322,11 @@ window.WORLD = (() => {
                 vx: 0, vy: 0, dir: 1, lastDx: 1, lastDy: 0,
                 grounded: false, coyote: 0, jumpBuf: 0, dropT: 0, landT: 0,
                 cast: null, dead: false, inv: 0, stun: 0, logCd: 0 },
-      bugs: [], crawlers: [], movers: [], bands: [], leaks: [], ghosts: [], trail: [], snakes: null, leakGame: null, snakeGame: null,
+      bugs: [], ambushes: [], movers: [], bands: [], leaks: [], ghosts: [], trail: [], snakes: null, leakGame: null, snakeGame: null,
       tools: { test: (lv.tools && lv.tools.test) || 0 },
       commitLog: [], entropy: 0, reverted: 0, kills: 0, seenKinds: {},
       /* 本局统计：只给通关时的成就判定用。不进快照（回档不抹掉「曾经」），重进关卡重新归零。 */
-      runStats: { deaths: 0, leakFails: 0, snakeFails: 0, crawlerTriggers: 0, logUses: 0, manualCommits: 0, depsSolved: 0, legacyTests: 0, timerDefuses: 0 },
+      runStats: { deaths: 0, leakFails: 0, snakeFails: 0, ambushTriggers: 0, logUses: 0, manualCommits: 0, depsSolved: 0, legacyTests: 0, timerDefuses: 0 },
       tick: 0, seed: opts.seed || (1234 + li * 77), rng: U.rngNew(opts.seed || (1234 + li * 77)),
       fired: {}, notes: [], toasts: [], flags: {}, tutFlags: {}, tutStep: 0,
       tutArm: 0, talkStep: 0, talkLine: 0,
@@ -384,9 +384,8 @@ window.WORLD = (() => {
     W.depOrder = (lv.pads || W.deps.map((_, i) => i)).slice();
     W.depNext = 0;
 
-    /* 虫子；爬墙虫不建实体，记成天花板里的潜伏陷阱 */
+    /* 虫子 */
     for (const s of (lv.bugs || [])) {
-      if (s.kind === "crawler") { W.crawlers.push({ x: s.at[0], y: s.at[1], range: s.range || 4 }); continue; }
       const b = spawn(W, s.kind, s.at[0], s.at[1]);
       if (b) {
         if (s.dir === "v") { b.dx = 0; b.dy = 1; } else if (s.dir === "h") { b.dx = 1; b.dy = 0; }
@@ -394,6 +393,8 @@ window.WORLD = (() => {
         if (s.range) b.range = s.range;
       }
     }
+    /* 天花板伏击：开局不建实体，只记下伏击点；玩家从下方经过才随机扑下一只虫。 */
+    for (const a of (lv.ambush || [])) W.ambushes.push({ x: a.at[0], y: a.at[1], range: a.range || 4 });
     for (const m of (lv.movers || [])) {
       W.movers.push({ x: m.at[0], y: m.at[1], ox: m.at[0], oy: m.at[1],
                       axis: m.axis || "x", span: m.span || 3, step: m.step || 1,
@@ -443,37 +444,28 @@ window.WORLD = (() => {
       id: nextIdFor(W), kind, x, y, cd: kind === "egg" ? BUGS.KINDS.egg.hatch * STEP_HZ : Math.round((k.speed || 0) * S),
       hp: k.hp || 1, tested: false, frozen: 0, stun: 0,
       dx: k.chase ? 0 : (x % 2 ? 1 : -1), dy: 0,
-      attached: kind === "crawler", jumpCd: k.jump ? Math.round(k.jump * S) : null, fuse: k.fuse ? k.fuse * STEP_HZ : null,
+      jumpCd: k.jump ? Math.round(k.jump * S) : null, fuse: k.fuse ? k.fuse * STEP_HZ : null,
       justJumped: 0, fly: 0, range: null, vy: 0,
       sx: x, sy: y, hx: x, hy: y      // 出生点：带 range 的巡逻虫围着它来回
     };
-    if (kind === "crawler") { b.dx = 0; b.dy = 0; }
     if (kind === "heisen") { b.dx = 1; }
     return b;
-  }
-
-  /** 图鉴登记：首见某虫弹图鉴文案。爬墙虫没有 spawn 实体，伏击触发时也走这里。 */
-  function seeKind(W, kind) {
-    W.seenKinds[kind] = (W.seenKinds[kind] || 0) + 1;
-    if (W.seenKinds[kind] === 1) {
-      const c = BUGS.codex(kind);
-      note(W, "新种甲虫 · " + c.name + "：" + c.text);
-      sfx("spawn");
-    }
   }
 
   function spawn(W, kind, x, y) {
     if (!inb(W, x, y)) return null;
     if (W.bugs.length >= W.maxBugs) return null;
     if (bugAt(W, x, y)) return null;
-    /* 爬墙虫是横版的专属虫：它得有个天花板可挂，俯视图里没有「上」。
-       事件 / 回档熵增如果点错模式，这里直接拒绝，别长出一只不会动的虫。 */
-    if (kind === "crawler" && W.mode !== "side") return null;
     const ch = tile(W, x, y), d = TILES.def(ch);
-    if (kind !== "heisen" && kind !== "crawler" && (d.solid || d.pit || ch === "&")) return null;
+    if (kind !== "heisen" && (d.solid || d.pit || ch === "&")) return null;
     const b = makeBug(W, kind, x, y);
     W.bugs.push(b);
-    seeKind(W, kind);
+    W.seenKinds[kind] = (W.seenKinds[kind] || 0) + 1;
+    if (W.seenKinds[kind] === 1) {
+      const c = BUGS.codex(kind);
+      note(W, "新种甲虫 · " + c.name + "：" + c.text);
+      sfx("spawn");
+    }
     if (W.prReady && kind !== "egg") toast(W, "PR 已经解锁了，但又有虫子爬出来：" + BUGS.get(kind).label, "warn");
     return b;
   }
@@ -828,10 +820,10 @@ window.WORLD = (() => {
     return JSON.stringify({
       p: [r2(s.player.x), r2(s.player.y), s.player.dir, s.player.lastDx, s.player.lastDy, s.player.cast ? 1 : 0],
       tools: s.tools.test,
-      bugs: (s.bugs || []).map(b => [b.kind, b.x, b.y, b.hp || 1, b.tested ? 1 : 0, b.attached ? 1 : 0, b.fly ? 1 : 0,
+      bugs: (s.bugs || []).map(b => [b.kind, b.x, b.y, b.hp || 1, b.tested ? 1 : 0, b.fly ? 1 : 0,
                                      sec(b.cd), sec(b.stun), sec(b.frozen), sec(b.jumpCd), sec(b.fuse),
                                      r2(b.sx != null ? b.sx : b.x), r2(b.sy != null ? b.sy : b.y), r2(b.vy || 0)]),
-      crawlers: (s.crawlers || []).map(c => [c.x, c.y, c.range]),
+      ambushes: (s.ambushes || []).map(a => [a.x, a.y, a.range]),
       layer: s.layer, mode: s.mode, gravity: s.gravity, layers: s.layers, dyn, flags,
       k: s.kills, e: s.entropy, rv: s.reverted, pr: s.prReady ? 1 : 0,
       depNext: s.depNext, idc: s.idc,
@@ -915,7 +907,7 @@ window.WORLD = (() => {
     /* 旧快照没有探针 / 对话字段。dialogDone 随快照恢复：commit 之后才读过的对话
      * 属于「未保存」，回档后回到触发点会从头重播；正在播的那句不恢复（curDialog 归 -1）。 */
     W.probes = W.probes || [];
-    W.crawlers = W.crawlers || [];
+    W.ambushes = W.ambushes || [];
     W.lastProbe = W.lastProbe || null;
     W.dialogDone = W.dialogDone || {};
     W.phase = W.phase || 0;
@@ -1751,7 +1743,7 @@ window.WORLD = (() => {
       if (b.sy < b.y) b.sy = Math.min(b.y, b.sy + glide);
       else if (b.sy > b.y) b.sy = Math.max(b.y, b.sy - glide);
     }
-    triggerCrawlers(W);
+    triggerAmbush(W);
 
     /* 移动代码块：默认隐形，console.log 扫到才显形（render.drawMovers 按 reveal 画）。
      * 不提前警告；真压死了往日志记一条，说明是哪块压的。 */
@@ -1878,24 +1870,22 @@ window.WORLD = (() => {
     checkPr(W);
   }
 
-  /** 爬墙虫 = 藏进天花板方块里的伏击陷阱：开局不建实体，只记进 W.crawlers 潜伏列表，
-   *  渲染不画（藏在方块里）。玩家从下方经过才生成一只**随机**甲虫扑下来；
+  /** 天花板伏击：开局不建实体，只记进 W.ambushes。玩家从下方经过才生成一只**随机**甲虫扑下来；
    *  未触发时不在 W.bugs 里，CI 红光扫不到（天然免疫）。 */
-  function triggerCrawlers(W) {
+  function triggerAmbush(W) {
     if (W.mode !== "side") return;
     const px = W.player.x, py = W.player.y;
-    for (let i = W.crawlers.length - 1; i >= 0; i--) {
-      const c = W.crawlers[i];
-      const dx = Math.abs(px - (c.x + 0.5));
-      const dy = (py - (c.y + 0.5)) * W.gravity;      // >0 = 玩家在陷阱下方
+    for (let i = W.ambushes.length - 1; i >= 0; i--) {
+      const a = W.ambushes[i];
+      const dx = Math.abs(px - (a.x + 0.5));
+      const dy = (py - (a.y + 0.5)) * W.gravity;      // >0 = 玩家在陷阱下方
       /* dy>-1：玩家跳坑腾空到洞口同高也算「经过下方」，否则低矮天花板的陷阱跳过去永远不触发 */
-      if (dx > 0.85 || dy <= -1 || dy > c.range) continue;
-      W.crawlers.splice(i, 1);
-      W.runStats.crawlerTriggers++;
-      seeKind(W, "crawler");
+      if (dx > 0.85 || dy <= -1 || dy > a.range) continue;
+      W.ambushes.splice(i, 1);
+      W.runStats.ambushTriggers++;
       const pool = ["walk", "chase", "jumper"];
       const kind = pool[U.rint(W.rng, pool.length)];
-      spawn(W, kind, c.x, c.y);
+      spawn(W, kind, a.x, a.y);
       sfx("alarm"); toast(W, "头顶的方块里扑出一只「" + BUGS.get(kind).label + "」", "bad");
     }
   }
