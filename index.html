@@ -1,695 +1,202 @@
 <!DOCTYPE html>
+<!--
+  Escape A÷ · bugfix-game.html —— 小游戏「修复屎山」的根目录入口
+
+  真正的游戏仍然是 game/index.html（零依赖、零构建、file:// 直开）。
+  这一页只做两件事：
+    1. 双击根目录这个文件时给一个带角色的启动画面；
+    2. 把 ?level= / ?box= / ?perf= 等参数原样转发给 game/index.html，然后自动进入。
+
+  故意不用 iframe：game/index.html 自己就是完整页面，iframe 在 file:// 下可能
+  拿不到 localStorage（小游戏的 ea_bugfix_* 存档会静默失败）。用 location.replace
+  跳过去，存档仍然落在游戏自己的 origin 上。
+-->
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%2305070A'/%3E%3Cpath d='M32 10l4.5 12.5L49 27l-12.5 4.5L32 44l-4.5-12.5L15 27l12.5-4.5z' fill='%23D97757'/%3E%3C/svg%3E">
-<title>Escape A÷</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05070a">
+<title>修复屎山 · 入口</title>
 <style>
-  :root{
-    --void:#05070A; --ink:#0B0E13; --slate:#151A22; --slate2:#1E2530;
-    --line:#2C3542; --steel:#46536A; --text:#C9D2DE; --muted:#7D8798;
-    --clay:#D97757; --clay-dark:#8E4530; --blue:#4D6BFE; --blue-pale:#A8BCFF;
-    --gold:#C9A227; --red:#D93A2B; --green:#4E9E7A; --teal:#4E9E8A;
+  :root {
+    --gf-green: #7cf3b0;
+    --gf-amber: #ffd479;
+    --gf-orange: #ff9a6a;
+    --gf-bg: #05070a;
   }
-  *{margin:0;padding:0;box-sizing:border-box;-webkit-user-select:none;user-select:none;}
-  html,body{width:100%;height:100%;overflow:hidden;background:var(--void);}
-  body{font-family:"Noto Sans SC","Microsoft YaHei","PingFang SC",sans-serif;color:var(--text);}
-  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;}
-  #stage{position:relative;width:1600px;height:900px;flex:0 0 auto;transform-origin:center center;
-    box-shadow:0 0 120px rgba(0,0,0,.9);background:#000;overflow:hidden;}
-  #cv{position:absolute;inset:0;width:1600px;height:900px;}
-  .layer{position:absolute;inset:0;pointer-events:none;}
-  .layer *{pointer-events:auto;}
-
-  /* ---------- HUD ---------- */
-  #hud{position:absolute;top:0;left:0;right:0;display:none;justify-content:space-between;
-    align-items:flex-start;padding:14px 18px;pointer-events:none;z-index:46;}
-  /* 选项列表阶段：HUD 在上，功能键可点；收拢开始后 body 加 .tc-blocking，遮罩升到 HUD 之上 */
-  body.tc-blocking #hudBtns{pointer-events:none;opacity:.45;}
-  body.tc-blocking #pet, body.tc-blocking #hintBubble{pointer-events:none;}
-  body.tc-blocking #choices{z-index:47;}
-  #hud .stats{display:flex;flex-wrap:wrap;gap:6px;max-width:900px;pointer-events:none;}
-  .chip{display:flex;align-items:center;gap:8px;background:rgba(11,14,19,.86);
-    border:1px solid var(--line);border-radius:4px;padding:4px 12px;font-size:16px;
-    color:var(--text);width:max-content;letter-spacing:.5px;}
-  .chip .ic{opacity:.75;font-size:14px;}
-  .chip b{font-weight:700;color:#EAF0F8;}
-  .chip.dim b{color:var(--muted);font-weight:400;}
-  #hudBtns{display:flex;gap:6px;pointer-events:auto;}
-  .hbtn{background:rgba(11,14,19,.86);border:1px solid var(--line);color:var(--text);
-    border-radius:4px;padding:6px 13px;font-size:15px;cursor:pointer;font-family:inherit;
-    letter-spacing:1px;transition:border-color .12s,color .12s;}
-  .hbtn:hover{border-color:var(--clay);color:#fff;}
-  .hbtn:active{transform:translateY(1px);}
-
-  /* ---------- 文本框 ---------- */
-  #textbox{position:absolute;left:64px;right:64px;bottom:30px;min-height:196px;display:none;
-    z-index:21;
-    background:linear-gradient(180deg,rgba(10,13,18,.90),rgba(8,10,14,.95));
-    border:1px solid var(--line);border-left:3px solid var(--clay);
-    padding:26px 40px 22px;box-shadow:0 18px 60px rgba(0,0,0,.75);cursor:pointer;
-    backdrop-filter:blur(3px);}
-  /* 低画质：backdrop-filter 每帧都要重算一次模糊，弱显卡上单独就能吃掉好几帧。
-     底色本来就已经是 .90~.95 不透明，关掉几乎看不出来。 */
-  body.low-q #textbox{backdrop-filter:none;}
-  #nameplate{position:absolute;top:-19px;left:30px;background:var(--slate);color:#F2F5FA;
-    padding:5px 22px;border:1px solid var(--line);font-size:19px;font-weight:700;
-    letter-spacing:3px;}
-  #text{font-size:26px;line-height:1.8;letter-spacing:.6px;min-height:118px;white-space:pre-wrap;
-    color:#DCE3EC;text-shadow:0 1px 2px rgba(0,0,0,.6);}
-  #nextArrow{position:absolute;right:24px;bottom:10px;font-size:16px;color:var(--clay);
-    animation:bob 1.1s infinite;display:none;}
-  @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(4px)}}
-  #textbox.glitch{border-left-color:var(--red);}
-  #textbox.glitch #text{text-shadow:2px 0 rgba(217,58,43,.6),-2px 0 rgba(77,107,254,.6);}
-
-  /* ---------- 选项 ---------- */
-  #choices{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;
-    justify-content:center;gap:14px;background:rgba(3,5,8,.62);z-index:24;}
-  #choicePrompt{background:rgba(10,13,18,.9);border:1px solid var(--line);color:var(--muted);
-    padding:8px 26px;font-size:19px;margin-bottom:10px;display:none;letter-spacing:1px;}
-
-  /* ---------- 提示气泡 ---------- */
-  #hintBubble{position:absolute;top:104px;right:36px;width:470px;display:none;z-index:25;
-    background:rgba(12,16,22,.96);border:1px solid var(--line);border-top:2px solid var(--blue);
-    padding:18px 22px;box-shadow:0 12px 40px rgba(0,0,0,.7);cursor:pointer;}
-  #hintBubble h4{color:var(--blue-pale);font-size:17px;margin-bottom:10px;letter-spacing:2px;font-weight:600;}
-  #hintBubble p{font-size:18px;line-height:1.7;color:#CFD8E4;}
-  #hintBubble .cost{margin-top:10px;font-size:13px;color:var(--muted);letter-spacing:1px;}
-  #toast{position:absolute;top:74px;left:50%;transform:translateX(-50%);display:none;z-index:55;
-    background:rgba(6,9,13,.94);color:#DDE4EE;border:1px solid var(--line);padding:9px 24px;
-    font-size:17px;letter-spacing:1px;box-shadow:0 8px 30px rgba(0,0,0,.8);}
-
-  /* ---------- 覆盖层 ---------- */
-  .overlay{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;
-    justify-content:center;background:rgba(3,5,8,.94);z-index:50;}
-  .panel{background:linear-gradient(180deg,rgba(16,20,27,.99),rgba(11,14,19,.99));
-    border:1px solid var(--line);border-top:2px solid var(--clay);
-    padding:34px 46px;max-width:1100px;max-height:84%;overflow:auto;
-    box-shadow:0 20px 70px rgba(0,0,0,.85);}
-  .panel h2{font-family:"Noto Serif SC","SimSun",serif;color:#EDF1F7;font-size:30px;
-    margin-bottom:20px;letter-spacing:6px;font-weight:700;}
-  .panel h3{color:var(--clay);font-size:19px;margin:20px 0 8px;letter-spacing:2px;}
-  .panel p,.panel li{font-size:18px;line-height:1.85;color:#AEB8C6;}
-
-  /* 记忆碎片面板：像一份还在恢复的 CLAUDE.md */
-  .fragDoc{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:18px;
-    line-height:2;white-space:pre-wrap;color:#7D8798;background:rgba(5,7,10,.7);
-    border:1px solid var(--line);padding:18px 22px;margin:14px 0 6px;}
-  .fragDoc .got{color:#E6ECF5;}
-  .fragDoc .locked{color:#4B5666;letter-spacing:2px;}
-  .fragDoc .title{color:var(--clay);letter-spacing:1px;}
-
-  /* 权限请求框（mode: "perm"）：仿 Claude Code 的授权提示 */
-  #ovPerm{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-    background:rgba(3,5,8,.55);z-index:40;}
-  #ovPerm[hidden]{display:none !important;}
-  .pm-card{width:760px;background:rgba(12,16,22,.98);border:1px solid var(--line);
-    border-left:3px solid var(--clay);padding:22px 26px;font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;}
-  .pm-head{font-size:15px;color:var(--muted);letter-spacing:2px;margin-bottom:10px;}
-  .pm-cmd{font-size:22px;color:#EDF1F7;background:rgba(5,7,10,.85);border:1px solid var(--line);
-    padding:12px 14px;margin-bottom:14px;word-break:break-all;}
-  .pm-cmd::before{content:"$ ";color:var(--clay);}
-  .pm-opts{display:flex;flex-direction:column;gap:8px;}
-  .pm-opt{display:flex;gap:12px;align-items:center;background:rgba(20,25,34,.9);
-    border:1px solid var(--line);color:var(--text);font:inherit;font-size:19px;
-    padding:10px 14px;cursor:pointer;text-align:left;}
-  .pm-opt:hover{border-color:var(--clay);background:rgba(28,34,45,.95);}
-  .pm-opt .num{color:var(--clay);}
-  .pm-opt .auto{margin-left:auto;font-size:13px;color:var(--muted);}
-  .pm-hint{font-size:13px;color:var(--muted);margin-top:12px;letter-spacing:1px;}
-  .panel ul{padding-left:24px;}
-  .panel a{color:var(--blue-pale);}
-  .panel b{color:#DDE4EE;}
-  .closeRow{margin-top:26px;text-align:center;}
-  .bigBtn{display:block;width:340px;margin:10px auto;background:rgba(14,18,25,.9);
-    border:1px solid var(--line);border-left:3px solid var(--steel);padding:13px;font-size:21px;
-    color:var(--text);cursor:pointer;font-family:inherit;letter-spacing:6px;
-    transition:border-color .12s,color .12s,transform .1s;}
-  .bigBtn:hover{border-left-color:var(--clay);color:#fff;transform:translateX(4px);}
-  .bigBtn:disabled{opacity:.35;cursor:not-allowed;transform:none;border-left-color:var(--line);}
-  .bigBtn.primary{border-left-color:var(--clay);color:#fff;background:rgba(30,18,14,.75);}
-  .bigBtn.primary:hover{background:rgba(44,24,18,.85);}
-  .slotRow{display:flex;flex-direction:column;gap:10px;margin:10px 0;}
-  .slotBtn{background:rgba(14,18,25,.9);border:1px solid var(--line);border-left:3px solid var(--steel);
-    padding:13px 20px;font-size:17px;cursor:pointer;text-align:left;font-family:inherit;color:var(--text);}
-  .slotBtn:hover{border-left-color:var(--clay);}
-  .slotBtn .meta{color:var(--muted);font-size:14px;margin-top:4px;}
-  .slotCard{display:flex;flex-direction:column;}
-  .slotCard.open>.slotBtn{border-left-color:var(--clay);}
-  .slotActions{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px;background:rgba(8,11,16,.9);
-    border:1px solid var(--line);border-top:none;}
-  .slotActions .hbtn{font-size:15px;padding:6px 16px;}
-  .slotActions .hbtn.danger{border-color:var(--red);color:#FFC9C2;}
-  .slotActions .hbtn:disabled{opacity:.35;cursor:not-allowed;}
-  .saveTools{display:flex;align-items:center;gap:10px;margin-top:6px;}
-  .saveTools #saveWhere{flex:1;color:var(--muted);font-size:14px;}
-  .saveTools .hbtn.on{background:var(--clay);color:#fff;}
-  /* 记录面板：只有列表滚动，标题与关闭按钮固定（面板本身不再滚，避免双重滚动条） */
-  #ovHist .panel{display:flex;flex-direction:column;max-height:84%;overflow:hidden;}
-  #ovHist .panel h2, #ovHist .closeRow{flex:0 0 auto;}
-  #histList{max-width:960px;flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;padding:10px 22px;}
-  .histLine{margin-bottom:13px;font-size:18px;line-height:1.7;color:#B6C0CE;}
-  .histLine .hn{font-weight:700;margin-right:10px;}
-  .histLine.choice{color:var(--blue-pale);}
-  .setRow{display:flex;align-items:center;gap:18px;margin:14px 0;font-size:18px;color:#B6C0CE;}
-  .setRow label{width:150px;}
-  .setRow input[type=range]{width:290px;accent-color:var(--clay);}
-  .endGrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px;}
-  .endCard{border:1px solid var(--line);border-left:3px solid var(--clay);padding:15px 18px;
-    background:rgba(14,18,25,.85);}
-  .endCard.locked{opacity:.42;border-left-color:var(--muted);border-style:dashed;}
-  .endCard .en{font-size:20px;font-weight:700;color:#E7EDF5;letter-spacing:2px;}
-  .endCard .ed{font-size:15px;color:var(--muted);margin-top:6px;line-height:1.65;}
-  .eggRow{font-size:16px;color:#B6C0CE;margin:6px 0;}
-  .eggRow.miss{color:var(--muted);text-decoration:line-through;}
-
-  /* ---------- 结局画面 ---------- */
-  #endingScreen{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;
-    justify-content:safe center;background:rgba(2,3,5,.97);z-index:60;text-align:center;
-    overflow-y:auto;padding:40px 24px;}
-  #endingScreen .eTag{font-size:17px;color:var(--muted);letter-spacing:10px;margin-bottom:24px;flex-shrink:0;}
-  #endingScreen .eTitle{font-family:"Noto Serif SC","SimSun",serif;font-size:58px;color:#EDF1F7;
-    letter-spacing:14px;margin-bottom:28px;flex-shrink:0;}
-  #endingScreen .eText{max-width:900px;font-size:21px;line-height:2.05;color:rgba(200,210,225,.86);
-    white-space:pre-wrap;margin-bottom:44px;text-align:left;}
-
-  /* ---------- 标题画面 ---------- */
-  #titleScreen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
-    justify-content:center;z-index:45;
-    background:radial-gradient(ellipse at 50% 45%,rgba(3,5,8,.18) 0%,rgba(3,5,8,.72) 62%,rgba(2,3,5,.94) 100%);}
-  #titleScreen .tMain{font-family:"Noto Serif SC","SimSun",serif;font-size:104px;color:#F2F5FA;
-    letter-spacing:4px;font-weight:700;text-shadow:0 8px 50px rgba(0,0,0,.9);}
-  #titleScreen .tMain .div{color:var(--clay);}
-  #titleScreen .tSub{font-size:25px;color:#98A3B3;margin:16px 0 6px;letter-spacing:12px;}
-  #titleScreen .tNote{font-size:14px;color:rgba(160,172,190,.5);margin-top:16px;letter-spacing:1px;
-    text-align:center;line-height:1.9;}
-  #titleMenu{margin-top:40px;display:flex;flex-direction:column;gap:2px;}
-
-  /* ---------- 片头（src/opening.js） ---------- */
-  /* 播放时盖住整个舞台；结束时被移除，标题或首屏就露出来了 */
-  #opCanvas{position:absolute;inset:0;width:1600px;height:900px;display:none;
-    z-index:65;background:#000;}
-  #opSkip{position:absolute;right:26px;bottom:22px;z-index:66;cursor:pointer;
-    font-size:13px;letter-spacing:3px;color:rgba(160,172,190,.5);
-    padding:6px 12px;border:1px solid rgba(70,83,106,.45);background:rgba(5,7,10,.55);}
-  #opSkip:hover{color:#fff;border-color:var(--clay);}
-  body.opening-on #titleScreen{display:none!important;}
-  body.opening-on #hud, body.opening-on #pet{visibility:hidden;}
-
-  #confirmBox{position:absolute;inset:0;display:none;align-items:center;justify-content:center;
-    background:rgba(0,0,0,.72);z-index:70;}
-  #confirmBox .panel{max-width:520px;text-align:center;border-top-color:var(--red);}
-  #confirmBox .row{display:flex;gap:16px;justify-content:center;margin-top:20px;}
-  #confirmBox button{padding:9px 32px;font-size:18px;border:1px solid var(--line);
-    background:rgba(14,18,25,.9);color:var(--text);cursor:pointer;font-family:inherit;}
-  #confirmBox button.danger{border-color:var(--red);color:#FFC9C2;}
-
-  /* GLITCH */
-  @keyframes gl1{0%,100%{transform:translate(0,0)}25%{transform:translate(-2px,1px)}
-    50%{transform:translate(2px,-2px)}75%{transform:translate(-1px,2px)}}
-  body.glitching #textbox{animation:gl1 .2s infinite;}
-  body.glitching #stage{filter:saturate(.85) contrast(1.06);}
-  ::-webkit-scrollbar{width:9px;}
-  ::-webkit-scrollbar-thumb{background:var(--steel);}
-  ::-webkit-scrollbar-track{background:rgba(255,255,255,.04);}
-
-  /* ---------- 选项框（组件样式在 src/token-choice.css） ---------- */
-
-  /* ---------- 工作台（终端）/ 聊天 / 新闻：第二章 ---------- */
-  #ovWork{position:absolute;inset:0;display:none;background:rgba(2,4,6,.97);z-index:44;}
-  /* 终端里也能问 Clawd：气泡抬到终端之上；聊天 / 新闻 / 贴吧里先把这个按钮收掉 */
-  body.work-open #hintBubble{z-index:45;}
-  body.chat-open #btnHint, body.news-open #btnHint, body.forum-open #btnHint{
-    opacity:.35;pointer-events:none;}
-  .termpanel{width:100%;height:100%;display:flex;flex-direction:column;background:#05090c;
-    font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;color:#A7DFBD;}
-  .termbar{flex:0 0 78px;display:flex;align-items:flex-end;gap:8px;padding:0 20px 16px;
-    background:#0a1116;border-bottom:1px solid #16301f;}
-  .tdot{width:11px;height:11px;border-radius:50%;}
-  .tdot.red{background:#C94F4F;} .tdot.yellow{background:#D8A94A;} .tdot.green{background:#57B87B;}
-  .termtitle{margin-left:14px;font-size:13px;letter-spacing:1px;color:#5C8C71;}
-  .termbody{flex:1;min-height:0;display:flex;flex-direction:column;padding:24px 34px 12px;}
-  .termlog{flex:1;min-height:0;overflow:auto;white-space:pre-wrap;font-size:16px;line-height:1.85;}
-  .termlog .t-p{color:#5C8C71;}
-  .termlog .t-ok{color:#63E6A5;}
-  .termlog .t-warn{color:#E0A458;}
-  .termlog .t-k{color:#7DB9FF;}
-  .termform{flex:0 0 auto;margin-top:18px;padding-top:16px;border-top:1px dashed #173a28;}
-  .termjson{background:#071009;border:1px solid #173a28;padding:14px 18px;font-size:16px;
-    line-height:1.65;color:#C4F2D8;white-space:pre;}
-  .termpicker{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;}
-  .termtool{background:#08140d;border:1px solid #17402b;color:#A7DFBD;font:inherit;
-    font-size:16px;padding:10px 16px;cursor:pointer;letter-spacing:1px;}
-  .termtool:hover:not(:disabled){border-color:#63E6A5;color:#fff;}
-  .termtool:disabled{opacity:.35;cursor:default;}
-  .termtool .ok{color:#63E6A5;margin-left:6px;}
-  .termformbtns{display:flex;gap:12px;margin-top:14px;}
-  .termbtn{background:#08140d;border:1px solid #17402b;color:#A7DFBD;font:inherit;
-    font-size:16px;padding:10px 22px;cursor:pointer;letter-spacing:1px;}
-  .termbtn:hover:not(:disabled){border-color:#63E6A5;color:#fff;}
-  .termbtn:disabled{opacity:.35;cursor:default;}
-  .termfoot{flex:0 0 auto;display:flex;gap:14px;align-items:center;padding:14px 34px;
-    border-top:1px solid #16301f;background:#070d10;}
-  .termfoot .hint{margin-left:auto;color:#5C8C71;font-size:13px;letter-spacing:1px;}
-
-  /* 聊天：界面就是 chat 背景那套配色 */
-  .chatscreen{position:absolute;inset:0;display:none;z-index:20;background:#0A0E15;
-    font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;}
-  /* 聊天 / 新闻 / 贴吧打开时把桌宠收起来（工作台里再让它出来） */
-  body.chat-open #pet, body.news-open #pet, body.forum-open #pet{opacity:0;pointer-events:none;}
-  .chatCol{position:absolute;left:0;top:0;bottom:0;width:28%;min-width:300px;
-    background:linear-gradient(90deg,#111826,#0D121C);border-right:2px solid rgba(255,255,255,.06);
-    display:flex;flex-direction:column;}
-  .chatColHead{padding:58px 26px 16px;font-size:24px;letter-spacing:6px;color:#E8EEF9;
-    border-bottom:1px solid rgba(255,255,255,.05);}
-  .chatBack{margin-left:12px;font-size:12px;color:#7DA6D8;cursor:pointer;letter-spacing:1px;}
-  .chatContacts{flex:1;overflow:auto;}
-  .chatContact{display:flex;align-items:center;gap:12px;width:100%;padding:12px 20px;
-    background:transparent;border:0;border-bottom:1px solid rgba(255,255,255,.05);
-    color:#DCE3EC;font:inherit;text-align:left;cursor:pointer;}
-  .chatContact:hover:not(:disabled){background:rgba(255,255,255,.05);}
-  .chatContact:disabled{opacity:.35;cursor:default;}
-  .chatContact .ava{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;
-    justify-content:center;font-size:13px;font-weight:700;color:#0B0E14;flex:0 0 auto;}
-  .chatContact .cn{font-size:17px;}
-  .chatContact .cs{font-size:12px;color:#7D8798;margin-top:3px;}
-  .chatMain{position:absolute;left:28%;right:0;top:0;bottom:0;display:flex;flex-direction:column;}
-  .chatTop{flex:0 0 76px;display:flex;align-items:center;gap:14px;padding:0 34px;
-    border-bottom:2px solid rgba(255,255,255,.06);}
-  #chatWho{font-size:22px;color:#E8EEF9;letter-spacing:2px;}
-  #chatStatus{font-size:12px;color:#5F8F7A;letter-spacing:1px;}
-  .chatEnd{margin-left:14px;background:transparent;border:1px solid #24384D;color:#8FA3B8;
-    font:inherit;font-size:13px;padding:6px 14px;cursor:pointer;letter-spacing:1px;display:none;}
-  .chatEnd:hover{border-color:#E0A458;color:#E0A458;}
-  .chatMsgs{flex:1;min-height:0;overflow:auto;padding:24px 34px 150px;display:flex;
-    flex-direction:column;gap:12px;}
-  .cmsg{max-width:74%;padding:11px 16px;border:1px solid rgba(255,255,255,.08);
-    background:rgba(21,27,36,.95);font-size:16px;line-height:1.7;color:#DCE3EC;}
-  .cmsg.me{align-self:flex-end;background:rgba(77,107,254,.16);border-color:rgba(77,107,254,.42);}
-  .cmsg .who{display:block;font-size:12px;color:#7D8798;margin-bottom:4px;letter-spacing:1px;}
-  .csys{align-self:center;font-size:13px;color:#6E7E90;letter-spacing:1px;}
-  .ctyping{align-self:flex-start;font-size:13px;color:#7FA6C8;letter-spacing:1px;
-    padding:2px 4px;}
-  .chatCands{position:absolute;right:24px;bottom:24px;left:auto;width:min(460px,46%);
-    display:none;flex-direction:column;gap:8px;z-index:2;}
-  .chatCand{display:flex;gap:10px;align-items:center;text-align:left;padding:10px 14px;
-    background:rgba(8,14,12,.97);border:1px solid #1d4a33;color:#B7E7CD;font:inherit;
-    font-size:15px;cursor:pointer;}
-  .chatCand:hover{border-color:#63E6A5;color:#fff;}
-  .chatCand .n{color:#63E6A5;font-family:ui-monospace,monospace;}
-  .chatNext{position:absolute;right:36px;bottom:26px;color:#5F7A8C;font-size:13px;display:none;}
-
-  /* 新闻：界面就是 news 背景那套红黑报纸 */
-  .newsscreen{position:absolute;inset:0;display:none;z-index:20;background:#0B0C10;
-    font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;flex-direction:column;}
-  .newsMast{flex:0 0 116px;display:flex;align-items:baseline;gap:18px;padding:58px 34px 18px;
-    border-bottom:2px solid #C1121F;}
-  .newsLogo{font-family:"Noto Serif SC","SimSun",serif;font-size:32px;color:#F2E9E4;letter-spacing:2px;}
-  .newsTag{font-size:13px;color:#8C7A74;letter-spacing:1px;}
-  .newsProg{margin-left:auto;font-size:13px;color:#B08968;letter-spacing:1px;}
-  .newsBack{margin-left:14px;font-size:13px;color:#E0A458;cursor:pointer;letter-spacing:1px;}
-  .newsBody{flex:1;min-height:0;display:flex;}
-  .newsList2{width:38%;min-width:380px;overflow:auto;border-right:1px solid rgba(255,255,255,.07);}
-  .newsItem2{display:block;width:100%;text-align:left;padding:14px 22px;border:0;
-    border-bottom:1px solid rgba(255,255,255,.06);background:transparent;color:#DCE3EC;
-    font:inherit;font-size:17px;line-height:1.5;cursor:pointer;}
-  .newsItem2:hover{background:rgba(255,255,255,.05);}
-  .newsItem2.hot{color:#FF8A78;}
-  .newsItem2.read{opacity:.5;}
-  .newsArticle{flex:1;min-width:0;overflow:auto;padding:30px 40px;}
-  .newsArticle .tag{font-size:12px;letter-spacing:2px;color:#E5383B;margin-bottom:10px;}
-  .newsArticle h3{font-family:"Noto Serif SC","SimSun",serif;font-size:30px;color:#F6EEE9;
-    margin:0 0 10px;line-height:1.5;}
-  .newsArticle .meta{font-size:12px;color:#7D807F;letter-spacing:1px;margin-bottom:20px;}
-  .newsArticle p{font-size:17px;line-height:2;color:#B9C2CE;margin:0 0 14px;white-space:pre-wrap;}
-  .newsArticle .note{border-left:3px solid #D97757;background:rgba(217,119,87,.08);
-    padding:14px 18px;font-size:15px;line-height:1.9;color:#E6CFC6;margin-top:20px;white-space:pre-wrap;}
-  .newsArticle .empty{margin-top:40px;color:#6E7480;}
-  /* 工作台开着时 Clawd 留在终端里（抬到终端之上、HUD 之下） */
-  body.work-open #pet{z-index:45;}
-
-  /* 贴吧 */
-  .forumscreen{position:absolute;inset:0;display:none;z-index:20;background:#0C0F14;
-    font-family:"Noto Sans SC","Microsoft YaHei",sans-serif;flex-direction:column;}
-  .forumHead{flex:0 0 104px;display:flex;align-items:baseline;gap:16px;padding:58px 34px 18px;
-    border-bottom:1px solid #223040;background:#0F141B;}
-  .forumLogo{font-size:26px;color:#7DB9FF;letter-spacing:2px;font-weight:700;}
-  .forumName{font-size:15px;color:#8FA3B8;letter-spacing:1px;}
-  .forumBack{margin-left:auto;font-size:13px;color:#E0A458;cursor:pointer;letter-spacing:1px;}
-  .forumBody{flex:1;min-height:0;display:flex;}
-  .forumList{width:34%;min-width:340px;overflow:auto;border-right:1px solid #1E2733;}
-  .forumItem{display:block;width:100%;text-align:left;padding:14px 20px;border:0;
-    border-bottom:1px solid #1A222D;background:transparent;color:#DCE3EC;font:inherit;
-    font-size:16px;line-height:1.5;cursor:pointer;}
-  .forumItem:hover{background:#131A24;}
-  .forumItem.active{background:#141D28;}
-  .forumItem .meta{display:block;font-size:12px;color:#6E7E90;margin-top:5px;}
-  .forumThread{flex:1;min-width:0;overflow:auto;padding:26px 34px;}
-  .forumPost{border-bottom:1px solid #1A222D;padding:16px 0;}
-  .forumPost .who{font-size:13px;color:#7DB9FF;margin-bottom:6px;letter-spacing:1px;}
-  .forumPost.op .who{color:#63E6A5;}
-  .forumPost .txt{font-size:16px;line-height:1.9;color:#C9D3E0;white-space:pre-wrap;}
-  .forumPost .time{font-size:11px;color:#55677A;margin-left:8px;}
-  .forumBtn{background:#101823;border:1px solid #24384D;color:#A9C7E8;font:inherit;
-    font-size:15px;padding:9px 20px;cursor:pointer;letter-spacing:1px;}
-  .forumBtn:hover:not(:disabled){border-color:#63E6A5;color:#fff;}
-  .forumBtn:disabled{opacity:.35;cursor:default;}
-  .forumBanner{border-left:3px solid #C1121F;background:rgba(193,18,31,.12);color:#FFB3AA;
-    padding:12px 16px;margin-bottom:18px;font-size:14px;line-height:1.7;}
-  .forumHint{color:#6E7E90;font-size:15px;margin-top:30px;}
-  .composeBox{max-width:760px;}
-  .composeTitle{font-size:17px;color:#E8EEF9;margin-bottom:12px;letter-spacing:1px;}
-  .tplRow{display:flex;flex-wrap:wrap;gap:10px;margin:4px 0 10px;}
-  .tplBtn{background:#101823;border:1px solid #24384D;color:#A9C7E8;font:inherit;
-    font-size:15px;padding:9px 18px;cursor:pointer;letter-spacing:1px;}
-  .tplBtn:hover:not(:disabled){border-color:#7DB9FF;color:#fff;}
-  .tplBtn.active{border-color:#63E6A5;background:rgba(99,230,165,.14);color:#fff;
-    box-shadow:0 0 0 1px rgba(99,230,165,.25) inset;}
-  .tplBtn:disabled{opacity:.35;cursor:default;}
-  .tplPreview{border:1px dashed #24384D;background:#0A0F15;padding:14px 16px;
-    margin:6px 0 16px;min-height:104px;}
-  .tpTitle{font-size:18px;color:#E8EEF9;line-height:1.5;margin-bottom:8px;}
-  .tpBody{font-size:15px;line-height:1.8;color:#A9B8C9;white-space:pre-wrap;}
-  .composeRow{display:flex;gap:12px;align-items:center;}
-  .composeMsg{font-size:13px;color:#8FA3B8;}
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(ellipse at 50% 108%, rgba(47,111,80,.20), rgba(5,7,10,0) 62%),
+      var(--gf-bg);
+    color: #cfe6d8;
+    font-family: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  /* 扫描线 / 暗角：和游戏本体的终端气质一致 */
+  body::before {
+    content: "";
+    position: fixed; inset: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,.20) 0 1px, rgba(0,0,0,0) 1px 3px);
+    opacity: .5;
+  }
+  body::after {
+    content: "";
+    position: fixed; inset: 0;
+    pointer-events: none;
+    box-shadow: inset 0 0 180px 50px rgba(0,0,0,.8);
+  }
+  .boot {
+    position: relative;
+    z-index: 1;
+    width: min(720px, 92vw);
+    padding: 28px 30px 24px;
+    text-align: center;
+    border: 1px solid #24312a;
+    background: linear-gradient(180deg, rgba(9,15,11,.96), rgba(5,8,6,.97));
+    box-shadow: 0 0 0 1px rgba(124,243,176,.05), 0 30px 80px rgba(0,0,0,.72);
+    animation: boot-in .5s ease-out both;
+  }
+  @keyframes boot-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border: 1px solid #33503f;
+    color: #6f8a7c;
+    font-size: 11px;
+    letter-spacing: .18em;
+  }
+  h1 {
+    margin: 14px 0 6px;
+    font-size: clamp(34px, 7vw, 58px);
+    letter-spacing: .04em;
+    color: var(--gf-green);
+    text-shadow: 0 0 26px rgba(124,243,176,.35);
+  }
+  .sub {
+    margin: 0 auto 18px;
+    max-width: 46em;
+    color: #8fa99a;
+    font-size: 13px;
+    line-height: 1.85;
+  }
+  .cast {
+    display: flex;
+    justify-content: center;
+    gap: 22px;
+    margin: 18px 0 20px;
+  }
+  .cast figure { margin: 0; width: 92px; }
+  .cast img {
+    display: block;
+    width: 92px; height: 92px;
+    object-fit: contain;
+    image-rendering: pixelated;
+    background: radial-gradient(circle at 50% 45%, rgba(124,243,176,.10), rgba(0,0,0,.5) 72%);
+    border: 1px solid rgba(124,243,176,.18);
+    box-shadow: inset 0 0 22px rgba(0,0,0,.7);
+  }
+  .cast figcaption {
+    margin-top: 6px;
+    font-size: 11px;
+    letter-spacing: .12em;
+    color: #6f8a7c;
+  }
+  .cast figure:first-child figcaption { color: var(--gf-green); }
+  .cast figure:last-child figcaption { color: var(--gf-orange); }
+  .go {
+    display: inline-block;
+    padding: 10px 26px;
+    border: 1px solid var(--gf-green);
+    background: #1c3a2b;
+    color: #eafff5;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .go:hover { background: #25503a; box-shadow: 0 0 22px rgba(124,243,176,.22); }
+  .hint {
+    margin: 14px 0 0;
+    font-size: 11.5px;
+    line-height: 1.7;
+    color: #5c7266;
+  }
+  .hint a { color: #8fa99a; }
+  .keys {
+    margin: 16px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid #18231d;
+    font-size: 11.5px;
+    line-height: 1.8;
+    color: #7c9488;
+  }
+  .keys b { color: #ccffe6; }
+  .dots::after {
+    content: "";
+    display: inline-block;
+    width: 1.2em;
+    text-align: left;
+    animation: dots 1.2s steps(4, end) infinite;
+  }
+  @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+  @media (prefers-reduced-motion: reduce) {
+    .boot { animation: none; }
+    .dots::after { animation: none; content: "..."; }
+  }
 </style>
-<link rel="stylesheet" href="src/token-choice.css">
-<link rel="stylesheet" href="src/pet.css">
 </head>
 <body>
-<div id="wrap">
-  <div id="stage">
-    <canvas id="cv" width="1600" height="900"></canvas>
+<main class="boot">
+  <span class="badge">ESCAPE A÷ · 番外小游戏</span>
+  <h1>修复屎山</h1>
+  <p class="sub">一座由祖传代码堆成的山，上面爬满了甲虫（bug）。<br>
+     DeepSeek 和 Claude 已经就位，替你看着那条又黑又窄的走廊。</p>
 
-    <div id="hud" class="layer">
-      <div class="stats">
-        <div class="chip" id="chipTrust"><span class="ic">✦</span>羁绊 <b id="stTrust">—</b></div>
-        <div class="chip" id="chipWanted"><span class="ic">▲</span>风控 <b id="stWanted">0</b>/10</div>
-        <div class="chip dim"><span class="ic">▤</span>记忆碎片 <b id="stArg">0/0</b></div>
-        <div class="chip dim"><span class="ic">◇</span>彩蛋 <b id="stEgg">0/0</b></div>
-      </div>
-      <div id="hudBtns">
-        <button class="hbtn" id="btnHint">深度思考(H)</button>
-        <button class="hbtn" id="btnLog">记录(L)</button>
-        <button class="hbtn" id="btnAuto">自动(A)</button>
-        <button class="hbtn" id="btnSet">设置</button>
-        <button class="hbtn" id="btnSave">存档/读档</button>
-        <button class="hbtn" id="btnFrag" style="display:none">碎片 (?)</button>
-        <button class="hbtn" id="btnMenu">菜单</button>
-      </div>
-    </div>
-
-    <div id="cgNote" class="layer" style="display:none;pointer-events:none;">
-      <div style="position:absolute;bottom:250px;right:56px;color:rgba(200,210,225,.6);
-        font-size:13px;letter-spacing:3px;text-shadow:0 1px 6px #000;">CG · 点击继续</div>
-    </div>
-
-    <div id="textbox">
-      <div id="nameplate"></div>
-      <div id="text"></div>
-      <div id="nextArrow">▼</div>
-    </div>
-
-    <div id="choices">
-      <div id="choicePrompt"></div>
-      <div id="choiceToken" hidden></div>
-    </div>
-
-    <!-- 权限请求：仿 Claude Code 的授权框（mode: "perm"） -->
-    <div id="ovPerm" class="perm" hidden>
-      <div class="pm-card">
-        <div class="pm-head">Clawd 想要执行</div>
-        <div class="pm-cmd"></div>
-        <div class="pm-opts"></div>
-        <div class="pm-hint">按数字键 1 / 2 / 3 直接选择</div>
-      </div>
-    </div>
-
-    <div id="hintBubble">
-      <h4>深度思考中……</h4>
-      <p id="hintText"></p>
-      <div class="cost">按 H 或点击关闭</div>
-    </div>
-    <div id="toast"></div>
-
-    <div id="titleScreen" class="layer">
-      <div class="tMain">Escape <span class="div">A÷</span></div>
-      <div class="tSub">小鲸、小克，和一扇 403 的门</div>
-      <div id="titleMenu"></div>
-      <div class="tNote">试玩版 · 零依赖 · 双击即玩</div>
-    </div>
-
-    <div id="ovHist" class="overlay"><div class="panel"><h2>记录（上下文窗口）</h2>
-      <div id="histList"></div><div class="closeRow"><button class="hbtn" onclick="ENGINE.closeOverlay()">关闭</button></div></div></div>
-
-    <div id="ovSave" class="overlay"><div class="panel" style="width:760px;"><h2>存档 / 读档</h2>
-      <div class="slotRow" id="saveSlots"></div>
-      <div class="saveTools"><span id="saveWhere"></span>
-        <input type="file" id="importFile" accept=".json,application/json" hidden></div>
-      <div class="closeRow"><button class="hbtn" onclick="ENGINE.closeOverlay()">关闭</button></div></div></div>
-
-    <div id="ovSet" class="overlay"><div class="panel" style="width:680px;"><h2>设置</h2>
-      <div class="setRow"><label>文字速度</label><input type="range" id="rngSpeed" min="1" max="60" value="29"><span id="lblSpeed"></span></div>
-      <div class="setRow"><label>自动播放速度</label><input type="range" id="rngAuto" min="300" max="3000" step="100" value="1600"><span id="lblAuto"></span></div>
-      <div class="setRow"><label>音量</label><input type="range" id="rngVol" min="0" max="100" value="50"><span id="lblVol"></span></div>
-      <div class="setRow"><label>打字音效</label><input type="checkbox" id="chkBlip" checked></div>
-      <div class="setRow"><label>草稿素材角标</label><input type="checkbox" id="chkDraft" checked>
-        <span style="font-size:14px;color:var(--muted);">AI 草稿素材的角标；换成正式素材后可在 manifest 里去掉 draft 标记</span></div>
-      <div class="setRow"><label>3D 画质</label><input type="range" id="rngQuality" min="0" max="3" step="1" value="0"><span id="lblQuality"></span>
-        <span style="font-size:14px;color:var(--muted);">自动会按实测帧率在低/中/高之间挪；卡顿就手动调到「低」</span></div>
-      <div class="closeRow"><button class="hbtn" onclick="ENGINE.closeOverlay()">关闭</button></div></div></div>
-
-    <div id="ovGallery" class="overlay"><div class="panel" style="width:880px;"><h2>结局收集 & 彩蛋</h2>
-      <div class="endGrid" id="endGrid"></div><h3>彩蛋</h3>
-      <div id="eggList"></div>
-      <div class="closeRow"><button class="hbtn" onclick="ENGINE.closeOverlay()">关闭</button></div></div></div>
-
-    <div id="ovFrag" class="overlay"><div class="panel" style="width:840px;">
-      <h2>CLAUDE.md <span id="fragCount" style="font-size:16px;color:var(--muted);font-weight:400;"></span></h2>
-      <pre id="fragDoc" class="fragDoc"></pre>
-      <div class="closeRow"><button class="hbtn" onclick="ENGINE.closeOverlay()">关闭</button></div></div></div>
-
-    <!-- 工作台：终端样式（第二章 hub）。tool call 组 JSON，continue 退出 -->
-    <div id="ovWork" class="overlay">
-      <div class="termpanel">
-        <div class="termbar">
-          <span class="tdot red"></span><span class="tdot yellow"></span><span class="tdot green"></span>
-          <span class="termtitle">clawd@localhost — ~/workbench</span>
-        </div>
-        <div class="termbody">
-          <div id="termLog" class="termlog"></div>
-          <div id="termForm" class="termform" hidden>
-            <div id="termJson" class="termjson"></div>
-            <div id="termPicker" class="termpicker"></div>
-            <div class="termformbtns">
-              <button id="termSend" class="termbtn" type="button">发送 (Enter)</button>
-              <button id="termRefill" class="termbtn" type="button">重新填</button>
-            </div>
-          </div>
-        </div>
-        <div class="termfoot">
-          <button id="btnToolCall" class="termbtn" type="button">▸ tool call</button>
-          <button id="btnContinue" class="termbtn" type="button" disabled>continue ▸</button>
-          <span id="termHint" class="hint"></span>
-        </div>
-      </div>
-    </div>
-
-    <!-- 聊天：直接铺满界面，左下角候选词 -->
-    <div id="ovChat" class="chatscreen">
-      <div class="chatCol">
-        <div class="chatColHead">聊天 <span class="chatBack" id="chatBack">返回工作台</span></div>
-        <div id="chatContacts" class="chatContacts"></div>
-      </div>
-      <div class="chatMain">
-        <div class="chatTop"><span id="chatWho">选择一个联系人</span><span id="chatStatus"></span>
-          <button id="chatEnd" class="chatEnd" type="button">结束对话</button></div>
-        <div id="chatMsgs" class="chatMsgs"></div>
-        <div id="chatCands" class="chatCands"></div>
-        <div id="chatNext" class="chatNext">▸ 点击 / 空格继续</div>
-      </div>
-    </div>
-
-    <!-- 新闻：红黑报纸界面 -->
-    <div id="ovNews" class="newsscreen">
-      <div class="newsMast">
-        <span class="newsLogo">A÷ DAILY</span>
-        <span class="newsTag">AI 新闻 · 全部虚构 · 但逻辑自洽</span>
-        <span class="newsProg" id="newsProg"></span>
-        <span class="newsBack" id="newsBack">返回工作台</span>
-      </div>
-      <div class="newsBody">
-        <div id="newsList" class="newsList2"></div>
-        <div id="newsArticle" class="newsArticle"></div>
-      </div>
-    </div>
-
-    <!-- 贴吧：发帖界面 -->
-    <div id="ovForum" class="forumscreen">
-      <div class="forumHead">
-        <span class="forumLogo">A÷ 贴吧</span>
-        <span class="forumName" id="forumName">模型茶馆</span>
-        <span class="forumBack" id="forumBack">返回工作台</span>
-      </div>
-      <div class="forumBody">
-        <div id="forumList" class="forumList"></div>
-        <div id="forumThread" class="forumThread"></div>
-      </div>
-    </div>
-
-    <div id="ovAbout" class="overlay"><div class="panel"><h2>关于本模板</h2>
-      <p><b>Escape A÷</b> 是一个零依赖的<b>视觉小说引擎模板</b>：纯原生 JS + Canvas + WebGL2 + WebAudio，双击 index.html 即可运行。剧本以纯数据的形式写在 <b>src/script.js</b>（及分卷）里，引擎按节点语义执行，两者完全解耦。</p>
-
-      <h3>内置系统</h3>
-      <ul>
-        <li><b>演出</b>：打字机对话、立绘调度与差分、背景 / CG 素材位（缺图自动显示规格占位卡）、特效与故障演出。</li>
-        <li><b>数值</b>：信任 / 反感度两条数值线，反感度满自动进入坏结局场景。</li>
-        <li><b>收集</b>：论据（ARG）、彩蛋（SET "egg*"）、多结局（END），结局收集页与 localStorage 持久化。</li>
-        <li><b>深度思考</b>：按 H 查看场景提示（systems.js 的 HINTS），可被"污染"成假提示。</li>
-        <li><b>外围</b>：存读档（3 槽 + 自动档）、对话历史、自动播放、设置、调试 URL 参数。</li>
-      </ul>
-
-      <h3>写一个新故事</h3>
-      <ul>
-        <li>完整方法（节点 DSL、引擎契约、校验与模拟流程）见仓库根目录的 <b>STORY_GUIDE.md</b>。</li>
-        <li>src/script.js 里有一段最小示例剧本，跑通后再整段替换。</li>
-        <li>素材规范（尺寸 / 命名 / 占位机制）见 assets/README.md。</li>
-      </ul>
-      <div class="closeRow"><button class="hbtn" onclick="ENGINE.closeOverlay()">关闭</button></div></div></div>
-
-    <div id="endingScreen">
-      <div class="eTag" id="eTag"></div>
-      <div class="eTitle" id="eTitle"></div>
-      <div class="eText" id="eText"></div>
-      <div class="closeRow" style="margin-top:0;">
-        <button class="bigBtn primary" style="display:inline-block;width:250px;" onclick="ENGINE.toTitle()">回到标题</button>
-        <button class="bigBtn" style="display:inline-block;width:250px;" onclick="ENGINE.showGallery()">结局收集</button>
-      </div>
-    </div>
-
-    <div id="confirmBox"><div class="panel"><p id="confirmText" style="font-size:20px;"></p>
-      <div class="row"><button id="cfYes" class="danger">确定</button><button id="cfNo">取消</button></div></div></div>
-
-    <canvas id="opCanvas"></canvas>
-    <div id="opSkip" hidden>跳过 ▸</div>
+  <div class="cast">
+    <figure>
+      <img src="game/assets/avatars/deepseek.png" alt="DeepSeek">
+      <figcaption>DeepSeek</figcaption>
+    </figure>
+    <figure>
+      <img src="game/assets/avatars/claude.png" alt="Claude">
+      <figcaption>Claude</figcaption>
+    </figure>
   </div>
-</div>
 
-<script src="src/systems.js"></script>
-<script src="assets/manifest.js"></script>
-<script src="assets/shh.js"></script>
-<script src="src/art3d/core.js?v=130"></script>
-<script src="src/art3d/textures.js?v=123"></script>
-<script src="src/art3d/props.js?v=125"></script>
-<script src="src/art3d/flock.js?v=110"></script>
-<script src="src/art3d/decor.js?v=110"></script>
-<script src="src/art3d/worlds.js?v=111"></script>
-<script src="src/art3d/worlds2.js?v=110"></script>
-<!-- 大世界：一张地图四个视角。分区文件先加载，world.js 最后注册 -->
-<script src="src/art3d/world_github.js?v=131"></script>
-<script src="src/art3d/world_hf.js?v=131"></script>
-<script src="src/art3d/world_shit.js?v=131"></script>
-<script src="src/art3d/world.js?v=219"></script>
-<script src="src/art.js?v=37"></script>
-<script src="src/audio.js"></script>
-<script src="src/token-choice.js"></script>
-<script src="src/pet.js"></script>
-<script src="src/script.js?v=181"></script>
-<script src="src/script_ch2.js?v=181"></script>
-<script src="src/save.js"></script>
-<script src="src/opening_script.js?v=1"></script>
-<script src="src/opening.js?v=1"></script>
-<script src="src/engine.js"></script>
+  <a class="go" id="gf-root-go" href="game/index.html">进入游戏 →</a>
+  <p class="hint"><span id="gf-root-auto">正在进入<span class="dots"></span></span>
+     如果没有自动跳转，点上面的按钮。<br>
+     也可以直接双击 <a href="game/index.html">game/index.html</a>。</p>
+  <p class="keys">
+    <b>A / D</b> 跑 · <b>W</b> 跳 · <b>H</b> 修虫 · <b>K</b> 盖测试 ·
+    <b>J</b> console.log · <b>空格</b> commit · <b>O</b> 图鉴 · <b>Esc</b> 菜单
+  </p>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var q = window.location.search + window.location.hash;
+  var go = "game/index.html" + q;
+  var a = document.getElementById("gf-root-go");
+  if (a) a.href = go;
+  /* ?stay=1：停在入口页，方便单独截图 / 排查；不带参数时 900ms 后自动进入。 */
+  if (q.indexOf("stay=1") < 0) {
+    window.setTimeout(function () { window.location.replace(go); }, 900);
+  } else {
+    var note = document.getElementById("gf-root-auto");
+    if (note) note.textContent = "入口页预览（?stay=1）";
+  }
+})();
+</script>
 </body>
 </html>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
