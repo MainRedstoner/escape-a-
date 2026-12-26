@@ -452,6 +452,16 @@ window.WORLD = (() => {
     return b;
   }
 
+  /** 图鉴登记：首见某虫弹图鉴文案。爬墙虫没有 spawn 实体，伏击触发时也走这里。 */
+  function seeKind(W, kind) {
+    W.seenKinds[kind] = (W.seenKinds[kind] || 0) + 1;
+    if (W.seenKinds[kind] === 1) {
+      const c = BUGS.codex(kind);
+      note(W, "新种甲虫 · " + c.name + "：" + c.text);
+      sfx("spawn");
+    }
+  }
+
   function spawn(W, kind, x, y) {
     if (!inb(W, x, y)) return null;
     if (W.bugs.length >= W.maxBugs) return null;
@@ -463,12 +473,7 @@ window.WORLD = (() => {
     if (kind !== "heisen" && kind !== "crawler" && (d.solid || d.pit || ch === "&")) return null;
     const b = makeBug(W, kind, x, y);
     W.bugs.push(b);
-    W.seenKinds[kind] = (W.seenKinds[kind] || 0) + 1;
-    if (W.seenKinds[kind] === 1) {
-      const c = BUGS.codex(kind);
-      note(W, "新种甲虫 · " + c.name + "：" + c.text);
-      sfx("spawn");
-    }
+    seeKind(W, kind);
     if (W.prReady && kind !== "egg") toast(W, "PR 已经解锁了，但又有虫子爬出来：" + BUGS.get(kind).label, "warn");
     return b;
   }
@@ -1887,6 +1892,7 @@ window.WORLD = (() => {
       if (dx > 0.85 || dy <= -1 || dy > c.range) continue;
       W.crawlers.splice(i, 1);
       W.runStats.crawlerTriggers++;
+      seeKind(W, "crawler");
       const pool = ["walk", "chase", "jumper"];
       const kind = pool[U.rint(W.rng, pool.length)];
       spawn(W, kind, c.x, c.y);
