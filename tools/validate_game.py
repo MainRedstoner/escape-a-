@@ -36,7 +36,7 @@ DEFAULT = os.path.join("game", "src", "levels.js")
 # 与 game/src/tiles.js 的 DEFS 同步
 TILE_CHARS = set(" .#_+~\"&tsdbjwm gC!oPxXl") - {"X", " "}
 LEGAL = set(" .#_+~\"&tsdbjwmgC!oxPld") | {"@"}
-BUG_KINDS = {"docile", "walk", "chase", "legacy", "breeder", "egg", "jumper",
+BUG_KINDS = {"walk", "chase", "legacy", "breeder", "egg", "jumper",
              "heisen", "timer", "boss"}
 ACTS = {"msg", "spawn", "scramble", "unscramble", "fakePr", "snakes"}
 NEEDS_AT = {"fakePr"}   # spawn 可以不给 at（随机黑暗格）

@@ -49,21 +49,6 @@ window.BUGS = (() => {
 
   /* ---------------- 种类表 ---------------- */
   const KINDS = {
-    docile: {
-      label: "教学虫", hint: "第一关的道具虫：爬得慢，专门让你认识死亡和回档。",
-      speed: 10, lethal: true,
-      ai(W, b) {
-        if (b.cd-- > 0) return;
-        b.cd = stepCd(W, this);
-        const p = W.player;
-        if (Math.abs(p.x - b.x) + Math.abs(p.y - b.y) > 7) {         // 太远就原地晃悠
-          if (!W.move(b, b.dx, b.dy)) { b.dx = -b.dx; b.dy = -b.dy; }
-          return;
-        }
-        const dx = Math.sign(p.x - b.x), dy = Math.sign(p.y - b.y);
-        if (!W.move(b, dx, 0)) W.move(b, 0, dy);
-      }
-    },
     walk: {
       label: "游荡甲虫", hint: "顺着一条道来回爬，撞到代码墙就掉头。",
       speed: 8, lethal: true,

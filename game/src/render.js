@@ -916,7 +916,7 @@ window.RENDER = (() => {
     const size = TS * (b.kind === "boss" ? 0.46 : b.kind === "egg" ? 0.22 : 0.32);
     ctx.save();
     ctx.globalAlpha = alpha;
-    const col = { docile: "#8f6a3a", walk: "#9c7b3f", chase: "#b0483f", legacy: "#6f5aa0",
+    const col = { walk: "#9c7b3f", chase: "#b0483f", legacy: "#6f5aa0",
                   breeder: "#3f8f6a", egg: "#cfd6dd", jumper: "#3fa0b0", heisen: "#c06ad0",
                   timer: "#d9a13a", boss: "#5d3a2a" }[b.kind] || "#9c7b3f";
     const wig = Math.sin(time * 12 + b.id) * 0.12;
